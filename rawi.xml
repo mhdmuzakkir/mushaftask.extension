@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<qurra>
+    <qari id ="1">
+        <name>nafi</name>
+        <rawi id="1">qalun</rawi>
+        <rawi id="2">warsh</rawi>
+    </qari>
+    <qari id ="2">
+        <name>ibn kathir</name>
+        <rawi id="1">bazzi</rawi>
+        <rawi id="2">qunbul</rawi>
+    </qari>
+    <qari id ="3">
+        <name>abu amr</name>
+        <rawi id="1">duri</rawi>
+        <rawi id="2">susi</rawi> 
+    </qari>
+    <qari id ="4">
+        <name>ibn amir</name>
+        <rawi id="1">hisham</rawi>
+        <rawi id="2">ibn zakwan</rawi>
+    </qari>
+    <qari id ="5">
+        <name>asim</name>
+        <rawi id="1">shuba</rawi>
+        <rawi id="2">hafs</rawi>
+    </qari>
+    <qari id ="6">
+        <name>hamza</name>
+        <rawi id="1">khalaf</rawi>
+        <rawi id="2">khallad</rawi>
+    </qari>
+    <qari id ="7">
+        <name>kisai</name>
+        <rawi id="1">abu al-harith</rawi>
+        <rawi id="2">hafs ad-duri</rawi>
+    </qari>
+    <qari id="8">
+        <name>abu jafar</name>
+        <rawi id="1">ibn wardan</rawi>
+        <rawi id="2">ibn jammaz</rawi>
+    </qari>
+    <qari id="9">
+        <name>yaqub</name>
+        <rawi id="1">ruwais</rawi>
+        <rawi id="2">rawh</rawi>
+    </qari>
+    <qari id="10">
+        <name>khalaf al-bazzar</name>
+        <rawi id="1">ishaq</rawi>
+        <rawi id="2">idris</rawi>
+    </qari>   
+</qurra>
