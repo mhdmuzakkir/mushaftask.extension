@@ -52,6 +52,12 @@ const state = {
     selectedPages: new Set(),
     selectedInProgressPages: new Set(),
     isExporting: false,
+    cancelExportRequested: false,
+    isCompletingPage: false,
+    currentDocumentPath: null,
+    currentDocumentWork: null,
+    isClosingPage: false,
+    currentDocumentRiwayah: null,
     // User assignment for In Progress
     inProgressUserFilter: 'all', // 'all', 'saad', 'muzakkir', 'umar'
     inProgressRiwayahFilter: 'all', // 'all' or specific riwayah name

@@ -74,6 +74,18 @@
     }
 
     var CHANGELOG = {
+        '2.8.0': {
+            date: 'December 16, 2026',
+            new: [
+                'See your work overview when no page is open and switch between Page, Queue and Settings using the bottom tabs.',
+                'Export the active page or combine a page range into one PDF, with an option to omit ornaments.'
+            ],
+            fixed: [],
+            improved: [
+                'Updated page navigation, task completion controls, queue selection and chat layout.',
+                'Riwayah Layers uses the same dark theme as the page controls.'
+            ]
+        },
         '2.7.0': {
             date: 'December 16, 2026',
             new: [

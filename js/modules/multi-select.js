@@ -100,73 +100,66 @@ function clearSelection() {
     });
     updateMultiSelectCount();
 }
-async function bulkMoveToCompleted() {
-    if (state.selectedPages.size === 0) {
+function bulkMoveToCompleted() {
+    return completeSelectedPages(state.selectedPages, state.allReviewFiles, clearSelection);
+}
+
+async function completeSelectedPages(selection, queuedFiles, clear) {
+    if (state.isCompletingPage || state.isExporting) return;
+    if (selection.size === 0) {
         showToast('No pages selected', 'error');
         return;
     }
-    
-    showLoading(true);
-    let moved = 0;
-    let failed = 0;
-    
-    for (const key of state.selectedPages) {
-        const [riwayah, fileName] = key.split('_');
-        const pageMatch = fileName.match(/^(\d+)/);
-        if (!pageMatch) continue;
-        
-        const page = pageMatch[1].padStart(3, '0');
-        const pageNum = parseInt(page, 10);
-        const juz = getJuzFromPage(pageNum).toString().padStart(2, '0');
-        
-        try {
-            // Create pt-completed.json first
-            if (!isPageTasksCompleted(riwayah, page)) {
-                createPageTasksCompletedJson(riwayah, page);
-            }
-            
-            // Move file
-            const sourcePaths = [
-                path.join(state.projectFolder, riwayah, 'Ajza', juz, fileName),
-                path.join(state.projectFolder, riwayah, 'Review Task', fileName)
-            ];
-            
-            let sourcePath = null;
-            for (const sp of sourcePaths) {
-                if (fs.existsSync(sp)) {
-                    sourcePath = sp;
-                    break;
-                }
-            }
-            
-            if (sourcePath) {
-                const destFolder = path.join(state.projectFolder, riwayah, 'Completed', 'Ajza', juz);
-                const destPath = path.join(destFolder, fileName);
-                
-                if (!fs.existsSync(destFolder)) {
-                    fs.mkdirSync(destFolder, { recursive: true });
-                }
-                
-                if (!fs.existsSync(destPath)) {
-                    fs.renameSync(sourcePath, destPath);
-                    moved++;
-                }
-            } else {
-                failed++;
-            }
-        } catch (e) {
-            console.error('Error moving file:', e);
-            failed++;
-        }
+    if (typeof CSInterface === 'undefined' || !state.projectFolder || !state.tasksFolder) {
+        showToast('Connect Illustrator and configure the project folders first.', 'error');
+        return;
     }
-    
-    showLoading(false);
-    showToast(`Moved ${moved} files to Completed (${failed} failed)`, moved > 0 ? 'success' : 'error');
-    
-    clearSelection();
-    invalidateQueueCache();
-    refreshUI();
+
+    const files = new Map((queuedFiles || []).map(file => [file.riwayah + '_' + file.fileName, file]));
+    const keys = Array.from(selection);
+    const csInterface = new CSInterface();
+    let moved = 0;
+    const failed = [];
+    state.isCompletingPage = true;
+    showLoading(true);
+    try {
+        const result = await new Promise(resolve => csInterface.evalScript('getOpenMushafPaths()', resolve));
+        if (typeof result !== 'string' || !result.startsWith('paths:')) throw new Error('Could not check the open documents in Illustrator.');
+        const openPaths = result.slice(6).split('\n').filter(Boolean);
+
+        for (const key of keys) {
+            const file = files.get(key);
+            try {
+                if (!file) throw new Error('This page is no longer in the queue.');
+                if (openPaths.some(openPath => sameMushafPath(openPath, file.fullPath))) {
+                    throw new Error('This page is open. Use Save & complete on the Page tab.');
+                }
+
+                const page = String(file.pageFormatted).padStart(3, '0');
+                const paths = pageCompletionPaths(file.riwayah, page, file.fileName);
+                const pageData = loadPageData(file.riwayah, page);
+                if (pageData.tasks.some(task => !task.completed)) throw new Error('This page still has open tasks.');
+                completePageFile(file.fullPath, paths.completed, file.riwayah, page, pageData);
+                moved++;
+            } catch (error) {
+                console.error('Error moving file:', error);
+                failed.push((file ? file.fileName : key) + ' — ' + (error.code === 'EEXIST' ? 'Already in Completed' : error.message));
+            }
+        }
+        clear();
+        const summary = 'Moved ' + moved + ' to Completed';
+        showToast(failed.length ? summary + '. ' + failed.length + ' unavailable. ' + failed[0] : summary, failed.length ? 'error' : 'success');
+    } catch (error) {
+        console.error('Error moving selected pages:', error);
+        showToast(error.message, 'error');
+    } finally {
+        state.isCompletingPage = false;
+        showLoading(false);
+        invalidateQueueCache();
+        await refreshUI();
+    }
 }
+
 function toggleInProgressMultiSelectMode() {
     state.inProgressMultiSelectMode = !state.inProgressMultiSelectMode;
     state.selectedInProgressPages.clear();
@@ -269,59 +262,6 @@ function clearInProgressSelection() {
     });
     updateInProgressMultiSelectCount();
 }
-async function bulkMoveInProgressToCompleted() {
-    if (state.selectedInProgressPages.size === 0) {
-        showToast('No pages selected', 'error');
-        return;
-    }
-    
-    showLoading(true);
-    let moved = 0;
-    let failed = 0;
-    
-    for (const key of state.selectedInProgressPages) {
-        const [riwayah, fileName] = key.split('_');
-        const pageMatch = fileName.match(/^(\d+)/);
-        if (!pageMatch) continue;
-        
-        const page = pageMatch[1].padStart(3, '0');
-        const pageNum = parseInt(page, 10);
-        const juz = getJuzFromPage(pageNum).toString().padStart(2, '0');
-        
-        try {
-            // Create pt-completed.json first
-            if (!isPageTasksCompleted(riwayah, page)) {
-                createPageTasksCompletedJson(riwayah, page);
-            }
-            
-            // Move file from Ajza to Completed
-            const sourcePath = path.join(state.projectFolder, riwayah, 'Ajza', juz, fileName);
-            
-            if (fs.existsSync(sourcePath)) {
-                const destFolder = path.join(state.projectFolder, riwayah, 'Completed', 'Ajza', juz);
-                const destPath = path.join(destFolder, fileName);
-                
-                if (!fs.existsSync(destFolder)) {
-                    fs.mkdirSync(destFolder, { recursive: true });
-                }
-                
-                if (!fs.existsSync(destPath)) {
-                    fs.renameSync(sourcePath, destPath);
-                    moved++;
-                }
-            } else {
-                failed++;
-            }
-        } catch (e) {
-            console.error('Error moving file:', e);
-            failed++;
-        }
-    }
-    
-    showLoading(false);
-    showToast(`Moved ${moved} files to Completed (${failed} failed)`, moved > 0 ? 'success' : 'error');
-    
-    clearInProgressSelection();
-    invalidateQueueCache();
-    refreshUI();
+function bulkMoveInProgressToCompleted() {
+    return completeSelectedPages(state.selectedInProgressPages, state.cachedInProgressFiles, clearInProgressSelection);
 }

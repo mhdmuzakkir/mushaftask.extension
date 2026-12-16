@@ -33,6 +33,7 @@ function setupKeyboardShortcuts() {
         // Escape = Close any open modal
         if (e.key === 'Escape') {
             document.querySelectorAll('.modal').forEach(modal => {
+                if (state.isExporting && modal.id === 'batchExportModal') return;
                 if (!modal.classList.contains('hidden') && modal.id !== 'setupModal') {
                     modal.classList.add('hidden');
                 }

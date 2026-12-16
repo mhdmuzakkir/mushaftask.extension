@@ -49,11 +49,11 @@
             var csInterface = new CSInterface();
             
             var timeout = setTimeout(function() {
-                console.log('getActiveDocumentName timeout');
-                resolve(null);
+                console.log('getActiveMushafDocumentState timeout');
+                resolve(undefined);
             }, 1000);
             
-            csInterface.evalScript('getActiveDocumentName()', function(result) {
+            csInterface.evalScript('getActiveMushafDocumentState()', function(result) {
                 clearTimeout(timeout);
                 
                 console.log('Raw result from Illustrator:', result);
@@ -61,17 +61,25 @@
                 if (!result || result === 'null' || result === 'undefined' || result === 'Error') {
                     resolve(null);
                 } else {
+                    var splitAt = result.indexOf('\n');
+                    if (splitAt < 0) return resolve(undefined);
+                    var fullPath = result.slice(splitAt + 1);
                     var info = null;
+                    var name = fullPath.split(/[\\/]/).pop();
                     if (window.MushafUtils && window.MushafUtils.detectRiwayahFromFilename) {
-                        info = window.MushafUtils.detectRiwayahFromFilename(result);
+                        info = window.MushafUtils.detectRiwayahFromFilename(name);
                     } else {
-                        var match = result.match(/^(\d+)-(.+)\.ai$/i);
+                        var match = name.match(/^(\d+)-(.+)\.ai$/i);
                         if (match) {
                             info = {
                                 page: parseInt(match[1], 10),
                                 riwayah: match[2].trim()
                             };
                         }
+                    }
+                    if (info) {
+                        info.fullPath = fullPath;
+                        info.saved = result.slice(0, splitAt) === 'saved';
                     }
                     resolve(info);
                 }

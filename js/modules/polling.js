@@ -125,17 +125,23 @@ function setupAutoRefresh() {
         console.log('CEP events not supported');
     }
     
-    setInterval(function() {
-        if (typeof CSInterface !== 'undefined') {
-            var csInterface = new CSInterface();
-            csInterface.evalScript('getActiveDocumentName()', function(result) {
-                const currentDoc = result && result !== 'null' && result !== 'undefined' ? result : '';
-                
-                if (currentDoc !== state.lastDocName) {
-                    console.log('Tab changed detected:', state.lastDocName, '->', currentDoc);
-                    refreshCurrentFileUI();
-                }
-            });
+    let checkingDocument = false;
+    setInterval(async function() {
+        if (checkingDocument || state.isCompletingPage || state.isExporting || state.isClosingPage) return;
+        checkingDocument = true;
+        try {
+            const info = await getActiveDocumentInfo();
+            if (info === undefined) return;
+            const fullPath = info ? info.fullPath : null;
+            const work = state.currentDocumentWork;
+            if (fullPath !== state.currentDocumentPath || (info && work && info.saved !== work.saved)) {
+                console.log('Active Mushaf document changed:', state.currentDocumentPath, '->', fullPath);
+                await refreshCurrentFileUI(info);
+            }
+        } catch (error) {
+            console.error('Could not refresh the active Mushaf document:', error);
+        } finally {
+            checkingDocument = false;
         }
     }, 5000);
 }

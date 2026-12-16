@@ -24,127 +24,199 @@ function populateExportRiwayahDropdown() {
         console.error('Error loading riwayahs for export:', e);
     }
 }
+function updateExportOptions() {
+    const pdf = document.getElementById('exportFormat').value === 'pdf';
+    document.getElementById('exportOrnamentsOption').classList.toggle('hidden', !pdf);
+    document.getElementById('exportCombineOption').classList.toggle('hidden', !pdf);
+    const help = document.getElementById('exportPdfHelp');
+    help.classList.toggle('hidden', !pdf);
+    help.textContent = document.getElementById('exportCombinePdf').checked
+        ? 'Combines available pages in page order into one PDF.'
+        : 'Creates one PDF per page from the saved Illustrator files.';
+}
+
+function showBatchExport(currentPageOnly) {
+    if (state.isExporting) return;
+    populateExportRiwayahDropdown();
+    const page = currentPageOnly ? state.currentPage : '';
+    document.getElementById('exportRiwayahSelect').value = state.currentRiwayah || state.lastSelectedRiwayah || '';
+    document.getElementById('exportStartPage').value = page || '';
+    document.getElementById('exportEndPage').value = page || '';
+    document.getElementById('exportOnlyCompleted').checked = false;
+    const modal = document.getElementById('batchExportModal');
+    modal.dataset.currentDocument = page && state.currentDocumentPath ? state.currentDocumentPath : '';
+    document.getElementById('exportProgress').classList.add('hidden');
+    document.getElementById('cancelExportBtn').textContent = 'Cancel';
+    updateExportOptions();
+    modal.classList.remove('hidden');
+}
+
+function closeOrStopExport() {
+    if (state.isExporting) {
+        state.cancelExportRequested = true;
+        document.getElementById('cancelExportBtn').textContent = 'Stopping…';
+        return;
+    }
+    document.getElementById('batchExportModal').classList.add('hidden');
+}
+
+function formatExportPageRanges(pages) {
+    const ranges = [];
+    for (let index = 0; index < pages.length; index++) {
+        const start = pages[index];
+        while (pages[index + 1] === pages[index] + 1) index++;
+        const first = String(start).padStart(3, '0');
+        const last = String(pages[index]).padStart(3, '0');
+        ranges.push(first === last ? first : first + '–' + last);
+    }
+    return ranges.join(', ');
+}
+
+function getExportPDFDocument() {
+    const extensionFolder = path.dirname(require('url').fileURLToPath(window.location.href));
+    return require(path.join(extensionFolder, 'js', 'vendor', 'pdf-lib.cjs')).PDFDocument;
+}
+
 async function startBatchExport() {
+    if (state.isExporting || state.isCompletingPage) return;
+    const modal = document.getElementById('batchExportModal');
     const riwayah = document.getElementById('exportRiwayahSelect').value;
-    const startPage = parseInt(document.getElementById('exportStartPage').value, 10);
-    const endPage = parseInt(document.getElementById('exportEndPage').value, 10);
+    const startPage = Number(document.getElementById('exportStartPage').value);
+    const endPage = Number(document.getElementById('exportEndPage').value);
     const format = document.getElementById('exportFormat').value;
+    const includeOrnaments = document.getElementById('exportIncludeOrnaments').checked;
+    const combinePdf = format === 'pdf' && document.getElementById('exportCombinePdf').checked;
     const exportLocation = document.getElementById('exportLocation').value;
     const onlyCompleted = document.getElementById('exportOnlyCompleted').checked;
-    
-    if (!riwayah || !startPage || !endPage || !exportLocation) {
-        showToast('Please fill all fields', 'error');
+
+    if (!riwayah || !exportLocation || !state.projectFolder || typeof CSInterface === 'undefined') {
+        showToast('Select a riwayah and output folder with Illustrator connected.', 'error');
         return;
     }
-    
-    if (startPage > endPage) {
-        showToast('Start page must be less than end page', 'error');
+    if (!Number.isInteger(startPage) || !Number.isInteger(endPage) || startPage < 1 || endPage < startPage || endPage > 604) {
+        showToast('Enter a page range between 1 and 604.', 'error');
         return;
     }
-    
+
     state.isExporting = true;
+    state.cancelExportRequested = false;
+    const fields = Array.from(modal.querySelectorAll('input, select, #startExportBtn, #exportBrowseBtn'));
+    fields.forEach(field => { field.disabled = true; });
+    const cancel = document.getElementById('cancelExportBtn');
+    cancel.textContent = 'Stop after this page';
     const progressBar = document.getElementById('exportProgressFill');
     const progressText = document.getElementById('exportProgressText');
-    const progressContainer = document.getElementById('exportProgress');
-    
-    progressContainer.classList.remove('hidden');
-    
-    const csInterface = new CSInterface();
-    let exported = 0;
-    let failed = 0;
+    const details = document.getElementById('exportResultDetails');
+    document.getElementById('exportProgress').classList.remove('hidden');
+    details.classList.add('hidden');
+    details.textContent = '';
+    progressBar.style.width = '0%';
+    progressText.textContent = 'Preparing…';
+
     const total = endPage - startPage + 1;
-    
-    for (let pageNum = startPage; pageNum <= endPage; pageNum++) {
-        const paddedPage = pageNum.toString().padStart(3, '0');
-        const fileName = `${paddedPage}-${riwayah}.ai`;
-        const juzFolder = getJuzFromPage(pageNum).toString().padStart(2, '0');
-        
-        // Check if should export (if onlyCompleted is checked)
-        if (onlyCompleted && !isPageCompleted(riwayah, paddedPage)) {
-            continue;
+    const current = modal.dataset.currentDocument;
+    const ornamentSuffix = format === 'pdf' && !includeOrnaments ? '-no-ornaments' : '';
+    const missing = [];
+    const filtered = [];
+    const failures = [];
+    let processed = 0;
+    let exported = 0;
+    let combinedPath;
+    let temporaryFolder;
+    let stagedPdf;
+    let stagedOutput;
+
+    try {
+        const csInterface = new CSInterface();
+        const PDFDocument = combinePdf ? getExportPDFDocument() : null;
+        const combined = PDFDocument ? await PDFDocument.create() : null;
+        if (combined) {
+            temporaryFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'mushaf-pdf-'));
+            stagedPdf = path.join(temporaryFolder, 'page.pdf');
         }
-        
-        // Find file location
-        let sourcePath = null;
-        const locations = [
-            path.join(state.projectFolder, riwayah, 'Completed', 'Ajza', juzFolder, fileName),
-            path.join(state.projectFolder, riwayah, 'Ajza', juzFolder, fileName),
-            path.join(state.projectFolder, riwayah, 'Review Task', fileName)
-        ];
-        
-        for (const loc of locations) {
-            if (fs.existsSync(loc)) {
-                sourcePath = loc;
-                break;
-            }
-        }
-        
-        if (!sourcePath) {
-            failed++;
-            continue;
-        }
-        
-        // Export
-        const ext = format === 'pdf' ? 'pdf' : 'png';
-        const outputPath = path.join(exportLocation, `${paddedPage}-${riwayah}.${ext}`);
-        
-        try {
-            const escapedSource = sourcePath.replace(/\\/g, '\\\\');
-            const escapedOutput = outputPath.replace(/\\/g, '\\\\');
-            
-            // First, open the document
-            const openResult = await new Promise((resolve) => {
-                csInterface.evalScript(`openDocument("${escapedSource}")`, resolve);
-            });
-            
-            if (openResult !== 'success') {
-                console.error(`Failed to open ${fileName}: ${openResult}`);
-                failed++;
-                continue;
-            }
-            
-            // Wait a moment for the document to fully load
-            await new Promise(resolve => setTimeout(resolve, 500));
-            
-            // Now export the document
-            const result = await new Promise((resolve) => {
-                if (format === 'pdf') {
-                    csInterface.evalScript(`exportAsPDF("${escapedOutput}")`, resolve);
-                } else {
-                    csInterface.evalScript(`exportAsPNG("${escapedOutput}", 1, 360)`, resolve);
-                }
-            });
-            
-            if (result === 'true') {
-                exported++;
+
+        for (let pageNum = startPage; pageNum <= endPage && !state.cancelExportRequested; pageNum++) {
+            const page = String(pageNum).padStart(3, '0');
+            const paths = pageCompletionPaths(riwayah, page);
+            const candidates = [paths.completed, paths.review, paths.recheck, paths.inProgress].filter(candidate => fs.existsSync(candidate));
+            const preferred = current && candidates.find(candidate => sameMushafPath(candidate, current));
+            const sourcePath = onlyCompleted ? candidates.find(candidate => candidate === paths.completed) : preferred || candidates[0];
+
+            if (!candidates.length) {
+                missing.push(pageNum);
+            } else if (!sourcePath) {
+                filtered.push(pageNum);
             } else {
-                failed++;
+                const outputPath = stagedPdf || path.join(exportLocation, page + '-' + riwayah + ornamentSuffix + '.' + format);
+                try {
+                    const args = [sourcePath, outputPath, format, includeOrnaments].map(value => JSON.stringify(value)).join(', ');
+                    const result = await new Promise(resolve => csInterface.evalScript('exportMushafFile(' + args + ')', resolve));
+                    if (result !== 'true') {
+                        throw new Error(result === 'false' ? 'Illustrator could not export this page.' : result || 'No response from Illustrator.');
+                    }
+                    if (combined) {
+                        const pagePdf = await PDFDocument.load(await fs.promises.readFile(stagedPdf));
+                        const pages = await combined.copyPages(pagePdf, pagePdf.getPageIndices());
+                        pages.forEach(pdfPage => combined.addPage(pdfPage));
+                    }
+                    exported++;
+                } catch (error) {
+                    failures.push(page + ' — ' + error.message);
+                } finally {
+                    if (stagedPdf && fs.existsSync(stagedPdf)) fs.unlinkSync(stagedPdf);
+                }
             }
-            
-            // Close the document without saving
-            await new Promise((resolve) => {
-                csInterface.evalScript('closeActiveDocumentNoSave()', resolve);
-            });
-            
-            // Wait a moment before opening the next file
-            await new Promise(resolve => setTimeout(resolve, 200));
-            
-        } catch (e) {
-            failed++;
-            console.error('Export error:', e);
+            processed++;
+            progressBar.style.width = Math.round(processed / total * 100) + '%';
+            progressText.textContent = processed + '/' + total + ' checked';
         }
-        
-        // Update progress
-        const progress = Math.round(((pageNum - startPage + 1) / total) * 100);
-        progressBar.style.width = `${progress}%`;
-        progressText.textContent = `${pageNum - startPage + 1}/${total} (Exported: ${exported}, Failed: ${failed})`;
+
+        if (combined && exported > 0) {
+            progressText.textContent = 'Saving combined PDF…';
+            cancel.disabled = true;
+            const filename = riwayah + '-' + String(startPage).padStart(3, '0') + '-' + String(endPage).padStart(3, '0') + '-combined' + ornamentSuffix + '.pdf';
+            const destination = path.join(exportLocation, filename);
+            stagedOutput = path.join(exportLocation, '.' + path.basename(temporaryFolder) + '.tmp');
+            await fs.promises.writeFile(stagedOutput, await combined.save(), { flag: 'wx' });
+            await fs.promises.rename(stagedOutput, destination);
+            combinedPath = destination;
+        }
+    } catch (error) {
+        if (combinePdf && !combinedPath) exported = 0;
+        failures.push(error.message);
+    } finally {
+        if (stagedOutput && fs.existsSync(stagedOutput)) {
+            try { fs.unlinkSync(stagedOutput); } catch (cleanupError) {
+                console.error('Error removing the temporary combined PDF:', cleanupError);
+            }
+        }
+        if (temporaryFolder) {
+            try {
+                if (fs.existsSync(stagedPdf)) fs.unlinkSync(stagedPdf);
+                fs.rmdirSync(temporaryFolder);
+            } catch (cleanupError) {
+                console.error('Error removing temporary PDF export files:', cleanupError);
+            }
+        }
+        fields.forEach(field => { field.disabled = false; });
+        cancel.disabled = false;
+        cancel.textContent = 'Close';
+        const status = state.cancelExportRequested ? 'Stopped' : 'Finished';
+        const summary = [status, exported + ' exported', missing.length + ' missing'];
+        if (filtered.length) summary.push(filtered.length + ' skipped by filter');
+        if (failures.length) summary.push(failures.length + ' errors');
+        const report = [];
+        if (combinedPath) report.push(path.basename(combinedPath));
+        if (missing.length) report.push('Pages not found: ' + formatExportPageRanges(missing));
+        if (filtered.length) report.push('Skipped by Completed filter: ' + formatExportPageRanges(filtered));
+        if (failures.length) report.push(...failures);
+        details.textContent = report.join('\n');
+        details.classList.toggle('hidden', report.length === 0);
+        progressText.textContent = summary.join(' · ');
+        if (failures.length) console.error('PDF/PNG export errors:', failures);
+        state.isExporting = false;
+        state.cancelExportRequested = false;
+        showToast(summary.join(' · '), failures.length || !exported ? 'error' : missing.length ? 'info' : 'success');
+        refreshCurrentFileUI();
     }
-    
-    state.isExporting = false;
-    showToast(`Export complete! ${exported} exported, ${failed} failed`, exported > 0 ? 'success' : 'error');
-    
-    setTimeout(() => {
-        progressContainer.classList.add('hidden');
-        document.getElementById('batchExportModal').classList.add('hidden');
-    }, 2000);
 }

@@ -77,6 +77,51 @@ function saveActiveDocument() {
     return "null";
 }
 
+function sameHostFile(first, second) {
+    var a = first.fsName;
+    var b = second.fsName;
+    return /windows/i.test($.os) ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function getOpenMushafPaths() {
+    var paths = [];
+    for (var i = 0; i < app.documents.length; i++) {
+        try {
+            paths.push(app.documents[i].fullName.fsName);
+        } catch (e) {
+            // Untitled documents have no project file to move.
+        }
+    }
+    return "paths:" + paths.join("\n");
+}
+
+function saveAndCloseMushafPage(expectedPath, saveChanges) {
+    try {
+        if (!app.documents.length) return "No Illustrator page is open.";
+        var doc = app.activeDocument;
+        if (!sameHostFile(doc.fullName, new File(expectedPath))) {
+            return "The active Illustrator document changed. Select the Mushaf page and try again.";
+        }
+        if (saveChanges !== false) doc.save();
+        doc.close(SaveOptions.DONOTSAVECHANGES);
+        return "closed";
+    } catch (e) {
+        return (saveChanges === false ? "Could not close the page. " : "Could not save and close the page. ") + e;
+    }
+}
+
+function getActiveMushafDocumentState() {
+    try {
+        if (app.documents.length > 0) {
+            var doc = app.activeDocument;
+            return (doc.saved ? "saved" : "unsaved") + "\n" + doc.fullName.fsName;
+        }
+    } catch (e) {
+        $.writeln("Error getting active document state: " + e);
+    }
+    return "null";
+}
+
 // ==================== FILE OPERATIONS ====================
 
 /**
@@ -151,6 +196,8 @@ function openDocument(filePath) {
         var doc = app.open(file);
         
         if (doc != null) {
+            if (!sameHostFile(doc.fullName, file)) return 'ERROR: Illustrator opened a different file';
+            doc.activate();
             // Fit artboard to window (Ctrl+0)
             try {
                 app.executeMenuCommand('fitin');
@@ -268,24 +315,97 @@ function setLayerVisibility(layerName, visible) {
  * @param {string} outputPath - Output file path
  * @return {boolean} Success status
  */
-function exportAsPDF(outputPath) {
-    try {
-        if (app.documents.length > 0) {
-            var doc = app.activeDocument;
-            var file = new File(outputPath);
-            
-            var pdfOptions = new PDFSaveOptions();
-            pdfOptions.compatibility = PDFCompatibility.ACROBAT5;
-            pdfOptions.generateThumbnails = true;
-            pdfOptions.preserveEditability = false;
-            
-            doc.saveAs(file, pdfOptions);
-            return true;
+function hideOrnamentLayers(layers, changedLayers) {
+    for (var i = 0; i < layers.length; i++) {
+        var layer = layers[i];
+        var name = layer.name.toLowerCase().replace(/[\s_.-]/g, "");
+        if (!layer.visible) continue;
+        if (/^(ornaments?|decorations?|zakhrafah?|زخرفة|الزخرفة|زخارف|الزخارف)$/.test(name)) {
+            changedLayers.push({ layer: layer, visible: layer.visible, locked: layer.locked });
+            if (layer.locked) layer.locked = false;
+            layer.visible = false;
+        } else {
+            hideOrnamentLayers(layer.layers, changedLayers);
         }
+    }
+}
+
+function exportAsPDF(outputPath, includeOrnaments) {
+    if (!app.documents.length) return "No Illustrator page is open.";
+    var doc = app.activeDocument;
+    var changedLayers = [];
+    var failure = "";
+    try {
+        if (includeOrnaments === false) hideOrnamentLayers(doc.layers, changedLayers);
+
+        var pdfOptions = new PDFSaveOptions();
+        pdfOptions.compatibility = PDFCompatibility.ACROBAT5;
+        pdfOptions.generateThumbnails = true;
+        pdfOptions.preserveEditability = false;
+
+        doc.saveAs(new File(outputPath), pdfOptions);
     } catch (e) {
         $.writeln("Error exporting PDF: " + e);
+        failure = String(e);
+    } finally {
+        for (var i = changedLayers.length - 1; i >= 0; i--) {
+            var item = changedLayers[i];
+            try {
+                item.layer.visible = item.visible;
+            } catch (visibilityError) {
+                failure += " Could not restore ornament visibility. " + visibilityError;
+            }
+            try {
+                item.layer.locked = item.locked;
+            } catch (lockError) {
+                failure += " Could not restore the ornament layer lock. " + lockError;
+            }
+        }
     }
-    return false;
+    return failure || true;
+}
+
+function exportMushafFile(sourcePath, outputPath, format, includeOrnaments) {
+    var source = new File(sourcePath);
+    var doc;
+    var temporaryFile;
+    var previous = app.documents.length ? app.activeDocument : null;
+    var result;
+    try {
+        if (!source.exists) return "Source file is missing.";
+        for (var i = 0; i < app.documents.length; i++) {
+            var openFile;
+            try { openFile = app.documents[i].fullName; } catch (e) { continue; }
+            if (sameHostFile(source, openFile)) {
+                // Keep relative links valid and leave the user's working document open.
+                temporaryFile = new File(source.parent.fsName + "/.mushaf-export-" + new Date().getTime() + "-" + Math.floor(Math.random() * 1000000) + ".ai");
+                if (!source.copy(temporaryFile.fsName)) return "Could not copy the saved Illustrator file for export.";
+                source = temporaryFile;
+                break;
+            }
+        }
+        doc = app.open(source);
+        if (!doc) return "Illustrator could not open this page.";
+        doc.activate();
+        result = format === "pdf" ? exportAsPDF(outputPath, includeOrnaments) : exportAsPNG(outputPath, 1);
+    } catch (e) {
+        result = String(e);
+    } finally {
+        if (doc) {
+            try { doc.close(SaveOptions.DONOTSAVECHANGES); } catch (closeError) {
+                result = "Illustrator could not close the export document. " + closeError;
+            }
+        }
+        if (temporaryFile && temporaryFile.exists && !temporaryFile.remove()) {
+            $.writeln("Could not remove temporary export file: " + temporaryFile.fsName);
+        }
+        if (previous) {
+            try { previous.activate(); } catch (activationError) {
+                $.writeln("Could not reactivate previous document: " + activationError);
+            }
+        }
+    }
+    return result;
 }
 
 /**

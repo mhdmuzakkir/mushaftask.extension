@@ -20,7 +20,7 @@ function scanInProgressFiles() {
                     if (!fs.existsSync(juzFolder)) continue;
                     
                     const files = fs.readdirSync(juzFolder)
-                        .filter(f => f.endsWith('.ai'))
+                        .filter(f => f.endsWith('.ai') && !f.startsWith('.mushaf-export-'))
                         .map(f => {
                             const pageMatch = f.match(/^(\d+)/);
                             const pageFormatted = pageMatch ? pageMatch[1].padStart(3, '0') : '000';
@@ -55,7 +55,7 @@ function scanInProgressFiles() {
                     if (!fs.existsSync(juzFolder)) continue;
                     
                     const files = fs.readdirSync(juzFolder)
-                        .filter(f => f.endsWith('.ai'))
+                        .filter(f => f.endsWith('.ai') && !f.startsWith('.mushaf-export-'))
                         .map(f => {
                             const pageMatch = f.match(/^(\d+)/);
                             const pageFormatted = pageMatch ? pageMatch[1].padStart(3, '0') : '000';
@@ -443,6 +443,7 @@ function openInProgressFile(file) {
     
     csInterface.evalScript('openDocument("' + escapedPath + '")', function(result) {
         if (result === 'success') {
+            switchTab('home');
             setTimeout(() => {
                 refreshUI();
                 scrollToHeader();
@@ -475,7 +476,7 @@ function scanAllReviewFiles() {
             // 1. Always include files in Review Task
             const reviewFolder = path.join(state.projectFolder, riwayah, 'Review Task');
             if (fs.existsSync(reviewFolder)) {
-                const files = fs.readdirSync(reviewFolder).filter(f => f.endsWith('.ai'));
+                const files = fs.readdirSync(reviewFolder).filter(f => f.endsWith('.ai') && !f.startsWith('.mushaf-export-'));
                 files.forEach(f => {
                     const pageMatch = f.match(/^(\d+)/);
                     const pageFormatted = pageMatch ? pageMatch[1].padStart(3, '0') : '000';
@@ -600,8 +601,6 @@ function loadReviewFiles(forceScan = false) {
     if (!state.projectFolder) {
         container.innerHTML = '<p class="empty-state">Configure project folder to see review queue</p>';
         if (countEl) countEl.textContent = '';
-        const reviewTabBtn = document.querySelector('.bottom-tab-btn[data-tab="review"]');
-        if (reviewTabBtn) reviewTabBtn.classList.add('hidden');
         return;
     }
 
@@ -619,15 +618,6 @@ function loadReviewFiles(forceScan = false) {
         countEl.textContent = currentFiles.length > 0 ? `(${currentFiles.length})` : '';
     }
     
-    // Show/hide Review tab in bottom nav based on queue contents
-    const reviewTabBtn = document.querySelector('.bottom-tab-btn[data-tab="review"]');
-    if (reviewTabBtn) {
-        reviewTabBtn.classList.toggle('hidden', currentFiles.length === 0);
-        // If currently on review tab and it becomes hidden, switch to home
-        if (currentFiles.length === 0 && reviewTabBtn.classList.contains('active')) {
-            if (typeof switchTab === 'function') switchTab('home');
-        }
-    }
     const newDataHash = JSON.stringify(currentFiles.map(f => 
         `${f.fullPath}|${f.taskCount}|${f.needsReview}`
     ));
@@ -806,6 +796,7 @@ function openReviewFile(file) {
     
     csInterface.evalScript('openDocument("' + escapedPath + '")', function(result) {
         if (result === 'success') {
+            switchTab('home');
             setTimeout(() => {
                 refreshUI();
                 scrollToHeader();

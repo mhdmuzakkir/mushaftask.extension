@@ -25,19 +25,14 @@ function setupEventListeners() {
     document.getElementById('prevPageBtn')?.addEventListener('click', goToPreviousPage);
     document.getElementById('nextPageBtn')?.addEventListener('click', goToNextPage);
     
-    // Batch Export
-    document.getElementById('batchExportBtn')?.addEventListener('click', () => {
-        populateExportRiwayahDropdown();
-        document.getElementById('batchExportModal').classList.remove('hidden');
-    });
-    
-    document.getElementById('cancelExportBtn')?.addEventListener('click', () => {
-        document.getElementById('batchExportModal').classList.add('hidden');
-        state.isExporting = false;
-    });
-    
-    document.getElementById('startExportBtn')?.addEventListener('click', startBatchExport);
-    
+    // Page and queue exports use the same range dialog.
+    document.getElementById('batchExportBtn').addEventListener('click', () => showBatchExport(false));
+    document.getElementById('pageExportBtn').addEventListener('click', () => showBatchExport(true));
+    document.getElementById('exportFormat').addEventListener('change', updateExportOptions);
+    document.getElementById('exportCombinePdf').addEventListener('change', updateExportOptions);
+    document.getElementById('cancelExportBtn').addEventListener('click', closeOrStopExport);
+    document.getElementById('startExportBtn').addEventListener('click', startBatchExport);
+
     document.getElementById('exportBrowseBtn')?.addEventListener('click', () => {
         browseFolder((folder) => {
             document.getElementById('exportLocation').value = folder;

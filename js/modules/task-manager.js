@@ -77,16 +77,15 @@ function isPageTasksCompleted(riwayah, page) {
         return false;
     }
 }
-function createPageTasksCompletedJson(riwayah, page) {
+function createPageTasksCompletedJson(riwayah, page, pageData = loadPageData(riwayah, page)) {
     const key = `${riwayah}_${page}_pt`;
     const now = Date.now();
     
-    if (state._lastPtCompletedJsonTime && state._lastPtCompletedJsonKey === key && (now - state._lastPtCompletedJsonTime) < 5000) {
+    if (state._lastPtCompletedJsonTime && state._lastPtCompletedJsonKey === key && (now - state._lastPtCompletedJsonTime) < 5000 && isPageTasksCompleted(riwayah, page)) {
         console.log('Throttling pt-completed.json creation for', key);
         return true;
     }
-    state._lastPtCompletedJsonTime = now;
-    state._lastPtCompletedJsonKey = key;
+    let temporaryFile;
     
     try {
         const ptCompletedDir = path.join(state.tasksFolder, 'pt-completed', riwayah);
@@ -95,23 +94,24 @@ function createPageTasksCompletedJson(riwayah, page) {
             fs.mkdirSync(ptCompletedDir, { recursive: true });
         }
         
-        const ptCompletedFile = path.join(ptCompletedDir, `${page}-pt-completed.json`);
+        const ptCompletedFile = path.join(ptCompletedDir, page + '-pt-completed.json');
+        const projectTasks = loadRiwayahTasks(riwayah);
         
         const completionData = {
             page: parseInt(page, 10),
             pageFormatted: page,
             riwayah: riwayah,
-            juz: state.currentJuz,
+            juz: getJuzFromPage(parseInt(page, 10)),
             completedAt: new Date().toISOString(),
             completedDate: formatDate(),
             status: 'page_tasks_completed',
             type: 'page_tasks_only',
             source: 'mushaf_task_manager',
-            tasksTotal: state.pageTasks.length + state.projectTasks.length,
-            pageTasksTotal: state.pageTasks.length,
-            projectTasksTotal: state.projectTasks.length,
-            pageTasksCompleted: state.pageTasks.filter(t => t.completed).length,
-            projectTasksCompleted: state.pageProjectCompletions.length,
+            tasksTotal: pageData.tasks.length + projectTasks.length,
+            pageTasksTotal: pageData.tasks.length,
+            projectTasksTotal: projectTasks.length,
+            pageTasksCompleted: pageData.tasks.filter(t => t.completed).length,
+            projectTasksCompleted: pageData.completedProjectTasks.length,
             completionCount: 1
         };
         
@@ -143,12 +143,20 @@ function createPageTasksCompletedJson(riwayah, page) {
             console.log(`Created page tasks completion marker: ${ptCompletedFile}`);
         }
         
-        fs.writeFileSync(ptCompletedFile, JSON.stringify(dataToSave, null, 2));
+        temporaryFile = ptCompletedFile + '.' + now + '-' + Math.random().toString(36).slice(2) + '.tmp';
+        fs.writeFileSync(temporaryFile, JSON.stringify(dataToSave, null, 2), { flag: 'wx' });
+        fs.renameSync(temporaryFile, ptCompletedFile);
+        state._lastPtCompletedJsonTime = now;
+        state._lastPtCompletedJsonKey = key;
         return true;
         
     } catch (e) {
         console.error('Error creating pt-completed.json:', e);
         return false;
+    } finally {
+        if (temporaryFile && fs.existsSync(temporaryFile)) {
+            try { fs.unlinkSync(temporaryFile); } catch (e) { console.error('Error removing temporary completion marker:', e); }
+        }
     }
 }
 function submitPageTasks() {
@@ -221,11 +229,11 @@ function isPageCompleted(riwayah, page) {
         return false;
     }
 }
-function loadPageData(riwayah, page) {
+function loadPageData(riwayah, page, includeCompletedTasks = false) {
     const completedExists = isPageCompleted(riwayah, page);
     const pageTasksSubmitted = isPageTasksCompleted(riwayah, page);
     
-    if (completedExists) {
+    if (completedExists && !includeCompletedTasks) {
         const allProjectTasks = loadRiwayahTasks(riwayah);
         console.log(`Page ${page} is completed via completed.json - no page tasks shown`);
         return { 

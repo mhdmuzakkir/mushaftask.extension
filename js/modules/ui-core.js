@@ -13,6 +13,7 @@ function updateProgress() {
     document.getElementById('progressText').textContent = `${percentage}%`;
     
     updatePageTasksSubmitButton();
+    updatePageCompletionControls();
 }
 function renderTaskList(containerId, tasks, isPageTask = false, showCompleteAll = false, isPlainList = false) {
     const container = document.getElementById(containerId);
@@ -190,72 +191,83 @@ function updateRiwayahStatusBadge(riwayah) {
     badge.className = 'riwayah-status-badge status-' + status;
     badge.classList.remove('hidden');
 }
-function handlePageSubmit() {
-    const goToInput = document.getElementById('goToPageInput');
+function showNavigateError(message = '', field) {
+    const error = document.getElementById('navigatePageError');
+    const popup = document.getElementById('navigatePopup');
+    popup.querySelector('[aria-invalid="true"]')?.removeAttribute('aria-invalid');
+    error.textContent = message;
+    error.classList.toggle('hidden', !message);
+    if (message && field && !popup.classList.contains('hidden')) {
+        field.setAttribute('aria-invalid', 'true');
+        field.focus({ preventScroll: true });
+    }
+}
+
+async function handlePageSubmit() {
+    const pageInput = document.getElementById('goToPageInput');
     const surahInput = document.getElementById('goToSurahInput');
     const ayahInput = document.getElementById('goToAyahInput');
     const ayahSelect = document.getElementById('goToAyahSelect');
-    
-    let page = null;
-    let surah = null;
-    let ayah = null;
-    
-    if (surahInput && surahInput.value) {
-        surah = parseInt(surahInput.value);
-        // Prefer input value, fall back to select
-        ayah = ayahInput && ayahInput.value ? parseInt(ayahInput.value) : 
-               (ayahSelect && ayahSelect.value ? parseInt(ayahSelect.value) : null);
-        
-        if (surah >= 1 && surah <= 114 && ayah) {
-            state.lastSearchedSurah = surah;
-            state.lastSearchedAyah = ayah;
-            
-            console.log(`Looking up Surah ${surah}, Ayah ${ayah}...`);
-            page = findPageFromSurahAyah(surah, ayah);
-            
-            if (!page) {
-                alert(`Could not find location for Surah ${surah}, Ayah ${ayah}`);
-                return;
-            }
-        }
-    }
-    else if (goToInput.value.trim()) {
-        const pageValue = parseInt(goToInput.value, 10);
-        if (!isNaN(pageValue) && pageValue >= 1 && pageValue <= 604) {
-            page = pageValue;
-            state.lastSearchedSurah = null;
-            state.lastSearchedAyah = null;
-        }
-    }
-    
-    if (!page) {
-        alert('Please enter a page number or Surah and Ayah');
-        return;
-    }
-    
-    const popupRiwayahSelect = document.getElementById('goToRiwayahSelect');
-    const mainRiwayahSelect = document.getElementById('riwayahSelect');
-    let riwayah = (popupRiwayahSelect && popupRiwayahSelect.value) || (mainRiwayahSelect && mainRiwayahSelect.value) || state.lastSelectedRiwayah;
-    
+    const riwayahSelect = document.getElementById('goToRiwayahSelect');
+    const button = document.getElementById('goPageBtn');
+    if (button.disabled) return;
+
+    const riwayah = riwayahSelect.value;
     if (!riwayah) {
-        alert('Please select a Riwayah first');
+        showNavigateError('Choose a riwayah.', riwayahSelect);
         return;
     }
-    
-    state.lastSelectedRiwayah = riwayah;
-    saveSettings();
-    
-    console.log(`Opening: Riwayah="${riwayah}", Page=${page}`);
-    
-    goToInput.value = '';
-    
-    const navigatePopup = document.getElementById('navigatePopup');
-    if (navigatePopup) {
-        navigatePopup.classList.add('hidden');
+
+    const pageEntry = pageInput.value.trim();
+    const surah = Number(surahInput.value);
+    const ayah = Number(ayahInput.value || ayahSelect.value);
+    let page;
+    let field = pageInput;
+    if (pageEntry) {
+        page = Number(pageEntry);
+        if (!/^[0-9]{1,3}$/.test(pageEntry) || page < 1 || page > 604) {
+            showNavigateError('Enter a page number from 1 to 604.', pageInput);
+            return;
+        }
+    } else if (surah || ayah) {
+        field = ayahInput;
+        if (!Number.isInteger(surah) || surah < 1 || surah > 114) {
+            showNavigateError('Enter a Surah number from 1 to 114.', surahInput);
+            return;
+        }
+        if (!Number.isInteger(ayah) || ayah < 1) {
+            showNavigateError('Enter an Ayah number.', ayahInput);
+            return;
+        }
+        console.log('Looking up Surah ' + surah + ', Ayah ' + ayah + '…');
+        page = findPageFromSurahAyah(surah, ayah);
+        if (!page) {
+            showNavigateError('This Surah and Ayah could not be located.', ayahInput);
+            return;
+        }
+    } else {
+        showNavigateError('Enter a page number or choose a Surah and Ayah.', pageInput);
+        return;
     }
-    
-    findAndOpenFile(riwayah, page);
+
+    showNavigateError();
+    button.disabled = true;
+    try {
+        console.log('Opening page ' + page + ' for ' + riwayah);
+        if (await findAndOpenFile(riwayah, page, message => showNavigateError(message, field))) {
+            state.lastSelectedRiwayah = riwayah;
+            state.lastSearchedSurah = pageEntry ? null : surah;
+            state.lastSearchedAyah = pageEntry ? null : ayah;
+            state.fileSource = 'direct';
+            saveSettings();
+            pageInput.value = '';
+            switchTab('home');
+        }
+    } finally {
+        button.disabled = false;
+    }
 }
+
 function updateLocationDisplay(label, status, displayPath) {
     const fileLocation = document.getElementById('fileLocation');
     const fileStatus = document.getElementById('fileStatus');
@@ -302,11 +314,41 @@ function updateLocationDisplay(label, status, displayPath) {
         pathBar.classList.add('has-' + status);
     }
 }
-async function refreshCurrentFileUI() {
+function updatePageCompletionControls() {
+    const button = document.getElementById('completePageBtn');
+    const summary = document.getElementById('pageTaskSummary');
+    const remaining = state.pageTasks.filter(task => !task.completed).length;
+    const hasPage = Boolean(state.currentPage && state.currentRiwayah);
+    const status = document.getElementById('fileStatus').classList;
+    const completed = status.contains('completed');
+    const outsideProject = status.contains('outside-project');
+    window.refreshReaderView(state.currentPage, state.currentRiwayah);
+    document.querySelector('#homeTab .workspace-card').classList.toggle('has-page', hasPage);
+    document.querySelector('#homeTab .tasks-card').classList.toggle('hidden', !hasPage);
+    summary.textContent = hasPage
+        ? (completed ? 'Page completed' : outsideProject ? 'Open the page from the project folder to complete it'
+            : remaining ? remaining + (remaining === 1 ? ' page task left' : ' page tasks left') : 'No open page tasks')
+        : '';
+    summary.classList.toggle('hidden', !hasPage);
+    document.getElementById('pageWorkOverview').classList.toggle('hidden', hasPage);
+    button.classList.toggle('hidden', !hasPage || completed || outsideProject);
+    button.disabled = remaining > 0 || !!state.isCompletingPage;
+    const completeLabel = state.isCompletingPage ? 'Completing…'
+        : state.autoOpenNextPage && ['review', 'inProgress'].includes(state.fileSource) ? 'Save, complete & open next'
+        : 'Save & complete';
+    button.title = completeLabel;
+    button.setAttribute('aria-label', completeLabel);
+}
+
+async function refreshCurrentFileUI(documentInfo) {
+    if (state.isCompletingPage || state.isExporting || state.isClosingPage) return;
     console.log('Refreshing current file UI at', new Date().toLocaleTimeString());
     
-    const docInfo = await getActiveDocumentInfo();
-    window.refreshReaderView(docInfo && docInfo.page, docInfo && docInfo.riwayah);
+    const docInfo = documentInfo === undefined ? await getActiveDocumentInfo() : documentInfo;
+    if (docInfo === undefined || state.isCompletingPage || state.isExporting || state.isClosingPage) return;
+    const previousPath = state.currentDocumentPath;
+    state.currentDocumentPath = docInfo ? docInfo.fullPath : null;
+    state.currentDocumentRiwayah = docInfo ? docInfo.riwayah : null;
     
     if (!docInfo && state.lastDocName) {
         console.log('Tab closed:', state.lastDocName);
@@ -336,6 +378,7 @@ async function refreshCurrentFileUI() {
     
     restoreCollapsedSections();
     
+    if (!docInfo) state.currentDocumentWork = null;
     if (docInfo && state.tasksFolder) {
         state.currentRiwayah = docInfo.riwayah;
         state.currentPage = docInfo.page.toString().padStart(3, '0');
@@ -345,21 +388,21 @@ async function refreshCurrentFileUI() {
         const riwayahSelect = document.getElementById('riwayahSelect');
         if (riwayahSelect) riwayahSelect.value = state.currentRiwayah;
         
-        const fileName = `${state.currentPage}-${state.currentRiwayah}.ai`;
-        const juzFolder = state.currentJuz.toString().padStart(2, '0');
-        let location = { label: 'Unknown', status: 'in-progress', display: 'Unknown' };
-        
-        if (fs.existsSync(path.join(state.projectFolder, state.currentRiwayah, 'Review Task', fileName))) {
-            location = { label: 'Review Task', status: 'review', display: 'Review Task' };
-        } else if (fs.existsSync(path.join(state.projectFolder, state.currentRiwayah, 'Recheck', 'Ajza', juzFolder, fileName))) {
-            location = { label: `Recheck/Ajza/${juzFolder}`, status: 'recheck', display: `Recheck/Ajza/${juzFolder}` };
-        } else if (fs.existsSync(path.join(state.projectFolder, state.currentRiwayah, 'Completed', 'Ajza', juzFolder, fileName))) {
-            location = { label: `Completed/Ajza/${juzFolder}`, status: 'completed', display: `Completed/Ajza/${juzFolder}` };
-        } else if (fs.existsSync(path.join(state.projectFolder, state.currentRiwayah, 'Ajza', juzFolder, fileName))) {
-            location = { label: `Ajza/${juzFolder}`, status: 'in-progress', display: `Ajza/${juzFolder}` };
+        const juzFolder = String(state.currentJuz).padStart(2, '0');
+        const stage = mushafPageStage(docInfo.riwayah, docInfo.page, docInfo.fullPath);
+        const locations = {
+            review: { label: 'Review Task', status: 'review' },
+            recheck: { label: 'Recheck/Ajza/' + juzFolder, status: 'recheck' },
+            completed: { label: 'Completed/Ajza/' + juzFolder, status: 'completed' },
+            inProgress: { label: 'Ajza/' + juzFolder, status: 'in-progress' }
+        };
+        const location = locations[stage] || { label: 'Outside project', status: 'outside-project' };
+        updateLocationDisplay(location.label, location.status, location.label);
+        trackActiveMushafPage(docInfo, stage);
+        if (stage && previousPath !== docInfo.fullPath && state.lastSelectedRiwayah !== docInfo.riwayah) {
+            state.lastSelectedRiwayah = docInfo.riwayah;
+            saveSettings();
         }
-        
-        updateLocationDisplay(location.label, location.status, location.display);
         
         state.projectTasks = loadRiwayahTasks(state.currentRiwayah);
         const pageData = loadPageData(state.currentRiwayah, state.currentPage);
@@ -387,6 +430,9 @@ async function refreshCurrentFileUI() {
         }
         
     } else {
+        state.currentPage = null;
+        state.currentJuz = null;
+        state.pageTasks = [];
         const riwayahSelect = document.getElementById('riwayahSelect');
         const currentPageDisplay = document.getElementById('currentPageDisplay');
         const fileLocation = document.getElementById('fileLocation');
@@ -428,24 +474,258 @@ async function refreshCurrentFileUI() {
     updateCloseButtonsState();
     updateNavButtonsState();
     
-    // Show/hide complete FAB based on whether a file is open and not already completed
-    const completeFab = document.getElementById('completeFab');
-    if (completeFab) {
-        const hasFileOpen = !!(docInfo && state.currentRiwayah && state.currentPage);
-        let isInRecheck = false;
-        if (hasFileOpen && state.currentJuz) {
-            const juzFolder = state.currentJuz.toString().padStart(2, '0');
-            const fileName = `${state.currentPage}-${state.currentRiwayah}.ai`;
-            isInRecheck = fs.existsSync(path.join(state.projectFolder, state.currentRiwayah, 'Recheck', 'Ajza', juzFolder, fileName));
+    updatePageCompletionControls();
+    if (!state.currentPage) renderPageWorkOverview(Boolean(previousPath));
+}
+function recentMushafPagesKey() {
+    if (!authState.currentUser || !state.projectFolder) return null;
+    return 'mushafRecentPages:' + authState.currentUser.toLowerCase() + ':' + path.normalize(state.projectFolder).toLowerCase();
+}
+
+function recentMushafPages() {
+    const key = recentMushafPagesKey();
+    if (!key) return [];
+    try {
+        const stored = localStorage.getItem(key);
+        if (stored !== null) {
+            const pages = JSON.parse(stored);
+            if (Array.isArray(pages)) return pages.filter(item => typeof item?.riwayah === 'string' && Number.isInteger(item.page));
         }
-        const isCompleted = hasFileOpen && !isInRecheck && (isPageCompleted(state.currentRiwayah, state.currentPage) || isFileCompleted(state.currentRiwayah, state.currentPage));
-        completeFab.classList.toggle('hidden', !hasFileOpen || isCompleted);
+    } catch (error) { console.error('Could not read recent Mushaf pages:', error); }
+
+    const recent = [];
+    for (const entry of loadActivityLog().slice().reverse()) {
+        const page = Number(entry.pageNumber);
+        if (entry.action !== 'move_to_completed' || !entry.riwayah || !Number.isInteger(page) || page < 1 || page > 604) continue;
+        const riwayah = entry.riwayah;
+        const location = pageCompletionPaths(riwayah, String(page).padStart(3, '0'));
+        if (!fs.existsSync(location.completed) || recent.some(item => item.riwayah.toLowerCase() === riwayah.toLowerCase() && item.page === page)) continue;
+        recent.push({ riwayah, page, fullPath: location.completed, stage: 'completed', action: 'completed', timestamp: entry.timestamp });
+        if (recent.length === 3) break;
+    }
+    storeRecentMushafPages(key, recent);
+    return recent;
+}
+
+function storeRecentMushafPages(key, pages) {
+    try {
+        localStorage.setItem(key, JSON.stringify(pages.slice(0, 3)));
+    } catch (error) {
+        console.error('Could not save recent Mushaf pages:', error);
     }
 }
+
+function rememberWorkedPage(riwayah, pageNumber, fullPath, action, stage = mushafPageStage(riwayah, pageNumber, fullPath)) {
+    const key = recentMushafPagesKey();
+    const page = Number(pageNumber);
+    if (!key || !stage || !Number.isInteger(page) || page < 1 || page > 604) return;
+    const others = recentMushafPages().filter(item => item.fullPath
+        ? !sameMushafPath(item.fullPath, fullPath)
+        : item.riwayah.toLowerCase() !== riwayah.toLowerCase() || item.page !== page);
+    storeRecentMushafPages(key, [{ riwayah, page, fullPath, stage, action, timestamp: Date.now() }, ...others]);
+}
+
+function markRecentPageCompleted(source, destination) {
+    const key = recentMushafPagesKey();
+    if (!key) return;
+    const recent = recentMushafPages();
+    const item = recent.find(page => page.fullPath && sameMushafPath(page.fullPath, source));
+    if (!item) return;
+    const others = recent.filter(page => page !== item && !(page.fullPath && sameMushafPath(page.fullPath, destination)));
+    storeRecentMushafPages(key, [{ ...item, fullPath: destination, stage: 'completed', action: 'completed', timestamp: Date.now() }, ...others]);
+}
+
+function trackActiveMushafPage(info, stage) {
+    const key = recentMushafPagesKey();
+    if (!key || !stage) {
+        state.currentDocumentWork = null;
+        return;
+    }
+
+    const previous = state.currentDocumentWork;
+    const sameDocument = previous?.key === key && sameMushafPath(previous.fullPath, info.fullPath);
+    if (sameDocument && previous.saved === info.saved) return;
+
+    let modified = null;
+    try { modified = fs.statSync(info.fullPath).mtimeMs; } catch (error) { console.warn('Could not read Mushaf page save time:', error.message); }
+    state.currentDocumentWork = { key, fullPath: info.fullPath, saved: info.saved, modified };
+    if (!sameDocument) {
+        rememberWorkedPage(info.riwayah, info.page, info.fullPath, 'opened', stage);
+    } else if (previous.saved === false && info.saved === true && modified !== null && previous.modified !== null && modified > previous.modified) {
+        rememberWorkedPage(info.riwayah, info.page, info.fullPath, 'saved', stage);
+    }
+}
+
+function getNextWorkPages() {
+    if (!state.tasksFolder || !state.projectFolder || !authState.currentUser) return [];
+
+    const user = authState.currentUser.trim().toLowerCase();
+    const pages = new Map();
+    const taskFilesByRiwayah = new Map();
+    const priorities = { review: 0, recheck: 1, inProgress: 2 };
+    const candidates = [
+        ...(state.cachedReviewFiles || []).map(file => ({ ...file, stage: 'review' })),
+        ...(state.cachedInProgressFiles || []).map(file => ({ ...file, stage: file.isRecheck ? 'recheck' : 'inProgress' }))
+    ];
+
+    for (const file of candidates) {
+        if (file.page < 1 || file.page > 604 || !Number.isInteger(file.page)) continue;
+        const key = file.riwayah.toLowerCase() + ':' + file.page;
+        if (pages.has(key)) continue;
+        pages.set(key, null);
+
+        if (!taskFilesByRiwayah.has(file.riwayah)) {
+            const folder = path.join(state.tasksFolder, 'page-tasks', file.riwayah);
+            taskFilesByRiwayah.set(file.riwayah, new Set(fs.existsSync(folder) ? fs.readdirSync(folder) : []));
+        }
+        const recorded = taskFilesByRiwayah.get(file.riwayah).has(file.pageFormatted + '-tasks.json');
+        const tasks = recorded ? loadPageData(file.riwayah, file.pageFormatted, file.stage === 'review').tasks : [];
+        const assignment = file.stage === 'review' ? getAssignedUserForPage(file.page, file.riwayah) : file.assignedUser;
+        const owner = (assignment || '').trim().toLowerCase();
+        const pending = tasks.filter(task => !task.completed);
+        const assignedTo = task => String(task.assigned || '').trim().toLowerCase();
+        const mine = pending.filter(task => assignedTo(task) === user);
+        const available = pending.filter(task => !assignedTo(task));
+
+        if (owner && owner !== user && !mine.length) continue;
+        const actionable = owner && owner !== user ? mine : [...mine, ...available];
+        if (pending.length && !actionable.length) continue;
+
+        const titles = actionable.map(task => task.title || 'Untitled page task');
+        const nextAction = file.stage === 'review' ? (tasks.length ? 'Submit reviewed tasks' : 'Review page')
+            : file.stage === 'recheck' ? 'Recheck page'
+            : tasks.length ? 'Ready to save and complete' : 'Continue page layout';
+        pages.set(key, {
+            ...file,
+            priority: owner === user || mine.length ? 0 : 1,
+            titles,
+            nextAction
+        });
+    }
+
+    const currentRiwayah = (state.lastSelectedRiwayah || '').toLowerCase();
+    const riwayahPriority = file => file.riwayah.toLowerCase() === currentRiwayah ? 0 : 1;
+    const actionable = Array.from(pages.values()).filter(Boolean);
+    const priority = actionable.some(file => file.priority === 0) ? 0 : 1;
+    return actionable.filter(file => file.priority === priority).sort((a, b) =>
+        priorities[a.stage] - priorities[b.stage] ||
+        riwayahPriority(a) - riwayahPriority(b) ||
+        a.page - b.page ||
+        a.riwayah.localeCompare(b.riwayah)
+    ).slice(0, 3);
+}
+
+function recentActionLabel(item) {
+    const action = { opened: 'Opened', saved: 'Saved', completed: 'Completed' }[item.action];
+    if (!action) return 'File path not recorded';
+    const when = new Date(item.timestamp);
+    if (Number.isNaN(when.getTime())) return action;
+    return action + (when.toDateString() === new Date().toDateString() ? ' today' : ' · ' + when.toLocaleDateString());
+}
+
+function renderWorkCards(list, items) {
+    const cards = items.map(item => ({
+        ...item,
+        surahInfo: item.surahInfo || getSurahInfoFromPage(item.page),
+        riwayahLabel: getRiwayahDisplayName(item.riwayah),
+        color: getRiwayahColor(item.riwayah)
+    }));
+    const signature = JSON.stringify(cards);
+    if (list.dataset.pages === signature) return;
+    list.dataset.pages = signature;
+    list.textContent = '';
+
+    const appendSpan = (parent, className, text) => {
+        const span = document.createElement('span');
+        span.className = className;
+        span.textContent = text;
+        parent.appendChild(span);
+        return span;
+    };
+
+    for (const item of cards) {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'work-row review-file-item';
+        button.style.setProperty('--work-riwayah-color', item.color);
+        appendSpan(button, 'ai-icon', 'Ai').setAttribute('aria-hidden', 'true');
+        const content = appendSpan(button, 'file-info work-file-info', '');
+        const surahs = appendSpan(content, 'work-surah-names', '');
+        if (item.surahInfo?.primarySurah) {
+            appendSpan(surahs, 'surah-name primary', item.surahInfo.primarySurah).setAttribute('aria-label', 'Surah ' + item.surahInfo.fromSurah);
+            if (item.surahInfo.secondarySurah) {
+                appendSpan(surahs, 'surah-name secondary', item.surahInfo.secondarySurah).setAttribute('aria-label', 'Surah ' + item.surahInfo.toSurah);
+            }
+        }
+        const pageDetails = appendSpan(content, 'work-page-details', '');
+        appendSpan(pageDetails, 'page-number-small', String(item.page).padStart(3, '0'));
+        appendSpan(pageDetails, 'work-riwayah-name', item.riwayahLabel);
+
+        if (item.isRecent) {
+            const location = { review: 'Review', recheck: 'Recheck', inProgress: 'In progress', completed: 'Completed' }[item.stage];
+            if (location && item.stage !== 'completed') appendSpan(pageDetails, 'work-riwayah-name', location);
+            if (item.resume) appendSpan(pageDetails, 'work-resume-label', 'Resume');
+            appendSpan(content, 'work-task', recentActionLabel(item));
+            if (!item.fullPath) button.disabled = true;
+            else button.title = item.fullPath;
+        } else if (item.stage) {
+            const badge = item.stage === 'review' ? ['review-badge-text', 'REVIEW']
+                : item.stage === 'recheck' ? ['recheck-badge', 'RECHECK'] : ['progress-badge', 'IN PROGRESS'];
+            appendSpan(pageDetails, badge[0], badge[1]);
+            if (item.priority === 1) appendSpan(pageDetails, 'work-task', 'Unassigned');
+
+            if (item.titles.length) {
+                for (const title of item.titles.slice(0, 2)) {
+                    const task = appendSpan(content, 'work-task' + (containsArabic(title) ? ' arabic-text' : ''), title);
+                    task.dir = 'auto';
+                }
+                if (item.titles.length > 2) appendSpan(content, 'work-task', '+' + (item.titles.length - 2) + ' more tasks');
+            } else {
+                appendSpan(content, 'work-task', item.nextAction);
+            }
+        }
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+                if (await findAndOpenFile(item.riwayah, item.page, undefined, item.fullPath)) {
+                    state.fileSource = item.stage === 'review' ? 'review' : ['recheck', 'inProgress'].includes(item.stage) ? 'inProgress' : 'direct';
+                }
+            } finally {
+                button.disabled = false;
+            }
+        });
+        li.appendChild(button);
+        list.appendChild(li);
+    }
+}
+
+function renderPageWorkOverview(refreshAttention = false) {
+    const recent = recentMushafPages();
+    const resume = recent.find(item => item.fullPath && item.stage !== 'completed');
+    renderWorkCards(document.getElementById('recentPagesList'), recent.map(item => ({ ...item, isRecent: true, resume: item === resume })));
+    document.getElementById('recentPagesEmpty').classList.toggle('hidden', recent.length > 0);
+
+    if (!refreshAttention) return;
+    const empty = document.getElementById('nextWorkEmpty');
+    try {
+        const next = getNextWorkPages();
+        renderWorkCards(document.getElementById('nextWorkPagesList'), next);
+        empty.textContent = state.projectFolder ? 'No pages assigned to you or available in the queue.' : 'Set the Mushaf Files Folder in Settings to see the queue.';
+        empty.classList.toggle('hidden', next.length > 0);
+    } catch (error) {
+        console.error('Could not load the next Mushaf pages:', error);
+        renderWorkCards(document.getElementById('nextWorkPagesList'), []);
+        empty.textContent = 'The queue could not be read. Refresh to try again.';
+        empty.classList.remove('hidden');
+    }
+}
+
 async function refreshQueues(forceScan = false) {
     console.log('Refreshing queues, forceScan:', forceScan);
     loadReviewFiles(forceScan);
     loadInProgressFiles(forceScan);
+    if (!state.currentPage) renderPageWorkOverview(true);
     restoreCollapsedSections();
 }
 async function refreshUI() {
@@ -696,10 +976,13 @@ function toggleRiwayahGroup(riwayah) {
     
     event?.stopPropagation();
 }
-function switchTab(tabName) {
+function switchTab(tabName, queueView) {
     console.log('switchTab called:', tabName);
     document.querySelectorAll('.bottom-tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tabName);
+        const active = btn.dataset.tab === tabName || (btn.dataset.tab === 'settings' && ['stats', 'chat'].includes(tabName));
+        btn.classList.toggle('active', active);
+        if (active) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
     });
     document.querySelectorAll('.tab-content').forEach(content => {
         content.classList.toggle('active', content.id === tabName + 'Tab');
@@ -718,12 +1001,7 @@ function switchTab(tabName) {
     if (tabName === 'stats') {
         refreshStats();
     }
-    if (tabName === 'review') {
-        loadReviewFiles(true);
-    }
-    if (tabName === 'inProgress') {
-        loadInProgressFiles(true);
-    }
+    if (tabName === 'queue') selectQueueView(queueView || localStorage.getItem('mushafQueueView'));
 
     if (tabName === 'chat') {
         if (typeof startChatPolling === 'function') startChatPolling();
@@ -731,14 +1009,9 @@ function switchTab(tabName) {
     } else {
         if (typeof stopChatPolling === 'function') stopChatPolling();
     }
-    const navigateFab = document.getElementById('navigateFab');
-    if (navigateFab) {
-        navigateFab.classList.toggle('hidden', tabName === 'chat');
-    }
-    const completeFab = document.getElementById('completeFab');
-    if (completeFab && tabName === 'chat') {
-        completeFab.classList.add('hidden');
-    }
+    document.getElementById('navigateFab').classList.toggle('hidden', tabName === 'chat');
+    setNavigatePopup(false);
+    window.scrollTo(0, 0);
     if (tabName === 'settings') {
         document.getElementById('settingsFolderPath').value = state.tasksFolder || '';
         document.getElementById('settingsProjectPath').value = state.projectFolder || '';
@@ -746,7 +1019,25 @@ function switchTab(tabName) {
         if (autoOpenCheckbox) autoOpenCheckbox.checked = !!state.autoOpenNextPage;
     }
 }
+function selectQueueView(view) {
+    const selected = view === 'review' ? 'review' : 'inProgress';
+    localStorage.setItem('mushafQueueView', selected);
+    document.querySelectorAll('[data-queue-view]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.queueView === selected));
+    });
+    document.getElementById('reviewTab').classList.toggle('hidden', selected !== 'review');
+    document.getElementById('inProgressTab').classList.toggle('hidden', selected !== 'inProgress');
+    if (selected === 'review') loadReviewFiles(true);
+    else loadInProgressFiles(true);
+}
+
 function setupTabNavigation() {
+    document.querySelectorAll('[data-queue-view]').forEach(button => {
+        button.addEventListener('click', () => selectQueueView(button.dataset.queueView));
+    });
+    document.querySelectorAll('[data-secondary-tab]').forEach(button => {
+        button.addEventListener('click', () => switchTab(button.dataset.secondaryTab));
+    });
     document.querySelectorAll('.bottom-tab-btn[data-tab]').forEach(btn => {
         btn.addEventListener('click', () => {
             const tab = btn.dataset.tab;
@@ -754,37 +1045,70 @@ function setupTabNavigation() {
         });
     });
 }
+function setNavigatePopup(open) {
+    const fab = document.getElementById('navigateFab');
+    const popup = document.getElementById('navigatePopup');
+    popup.classList.toggle('hidden', !open);
+    fab.setAttribute('aria-expanded', String(open));
+}
+
 function setupNavigatePopup() {
     const fab = document.getElementById('navigateFab');
     const popup = document.getElementById('navigatePopup');
-    const closeBtn = document.getElementById('closeNavigatePopup');
-    
-    if (fab) {
-        fab.addEventListener('click', () => {
-            popup.classList.remove('hidden');
-            const surahInput = document.getElementById('goToSurahInput');
-            if (surahInput) surahInput.focus();
-        });
+    const pageInput = document.getElementById('goToPageInput');
+    const riwayahSelect = document.getElementById('goToRiwayahSelect');
+    let hoverTimer;
+    let selectionRevision = 0;
+
+    function selectRiwayah(preferred) {
+        const option = Array.from(riwayahSelect.options).find(item => item.value.toLowerCase() === preferred?.toLowerCase());
+        riwayahSelect.value = option?.value || '';
     }
-    
-    const completeFab = document.getElementById('completeFab');
-    if (completeFab) {
-        completeFab.addEventListener('click', () => {
-            moveToCompleted();
-        });
+
+    function openPopup() {
+        clearTimeout(hoverTimer);
+        if (popup.classList.contains('hidden')) {
+            const revision = ++selectionRevision;
+            selectRiwayah(state.currentDocumentRiwayah || state.lastSelectedRiwayah);
+            showNavigateError();
+            setNavigatePopup(true);
+            getActiveDocumentInfo().then(info => {
+                if (revision === selectionRevision && !popup.classList.contains('hidden') && !document.getElementById('goPageBtn').disabled) {
+                    selectRiwayah(info?.riwayah || state.lastSelectedRiwayah);
+                }
+            });
+        }
+        pageInput.focus({ preventScroll: true });
     }
-    
-    if (closeBtn) {
-        closeBtn.addEventListener('click', () => {
-            popup.classList.add('hidden');
-        });
+
+    riwayahSelect.addEventListener('change', () => {
+        selectionRevision++;
+        if (riwayahSelect.value) {
+            state.lastSelectedRiwayah = riwayahSelect.value;
+            saveSettings();
+        }
+    });
+    popup.addEventListener('input', () => showNavigateError());
+    popup.addEventListener('change', () => showNavigateError());
+
+    function closePopup() {
+        setNavigatePopup(false);
+        fab.focus({ preventScroll: true });
     }
-    
-    if (popup) {
-        popup.addEventListener('click', (e) => {
-            if (e.target === popup) popup.classList.add('hidden');
-        });
-    }
+
+    fab.addEventListener('mouseenter', () => {
+        hoverTimer = setTimeout(openPopup, 350);
+    });
+    fab.addEventListener('mouseleave', () => clearTimeout(hoverTimer));
+    fab.addEventListener('click', openPopup);
+    document.getElementById('closeNavigatePopup').addEventListener('click', closePopup);
+    popup.addEventListener('click', event => {
+        if (event.target === popup) closePopup();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !popup.classList.contains('hidden')) closePopup();
+    });
+    document.getElementById('completePageBtn').addEventListener('click', moveToCompleted);
 }
 
 window.refreshUI = refreshUI;

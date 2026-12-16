@@ -160,3 +160,147 @@
     display: block;
     padding-bottom: 88px;
 }
+
+/* Task Manager workspace */
+#homeTab .main-panel {
+    min-height: 0;
+    padding-bottom: 0;
+}
+#homeTab .workspace-card {
+    position: sticky;
+    top: 68px;
+    z-index: 3;
+}
+#homeTab .workspace-card:not(.has-page) .meta-bar,
+#homeTab .workspace-card:not(.has-page) .nav-bar,
+#homeTab .workspace-card:not(.has-page) .file-path-bar,
+#homeTab .workspace-card:not(.has-page) .progress-container {
+    display: none;
+}
+.page-status-actions,
+.page-completion,
+.queue-filters,
+.settings-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.page-status-actions {
+    flex-wrap: nowrap;
+}
+.page-completion {
+    margin-top: 5px;
+}
+.page-task-summary,
+.export-help {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+.export-help {
+    margin: 4px 0 12px;
+}
+.queue-toolbar {
+    margin: 12px;
+    padding: 10px 12px;
+}
+.queue-toolbar .tab-page-header {
+    margin-bottom: 8px;
+    padding: 0;
+    border: 0;
+}
+.queue-filters button {
+    flex: 1;
+}
+.queue-filters button[aria-pressed="true"] {
+    color: var(--accent-blue);
+    border-color: var(--accent-blue);
+}
+.settings-heading {
+    margin-bottom: 12px;
+}
+
+#homeTab .workspace-card:not(.has-page) {
+    display: none;
+}
+.work-section + .work-section {
+    border-top: 1px solid var(--border-color);
+    margin-top: 12px;
+    padding-top: 12px;
+}
+.work-list {
+    display: grid;
+    gap: 5px;
+    list-style: none;
+}
+.work-list .work-row {
+    width: 100%;
+    align-items: flex-start;
+    margin: 0;
+    border-left-color: var(--work-riwayah-color, var(--accent-blue));
+    font: inherit;
+    text-align: left;
+}
+.work-list .work-row:hover:enabled {
+    background: var(--bg-hover);
+}
+.work-row:focus-visible {
+    outline: 1px solid var(--accent-blue);
+    outline-offset: 1px;
+}
+.work-row:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+.work-row .ai-icon {
+    margin-top: 2px;
+}
+.work-surah-names,
+.work-page-details {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 6px;
+    row-gap: 3px;
+}
+.work-surah-names:empty {
+    display: none;
+}
+.work-surah-names .secondary {
+    margin-left: 0;
+}
+.work-page-details .page-number-small,
+.work-riwayah-name {
+    color: var(--text-secondary);
+}
+.work-riwayah-name {
+    font-size: 11px;
+}
+.work-page-details .progress-badge {
+    margin: 0;
+    padding: 2px 6px;
+    border: 1px solid rgba(74, 158, 255, 0.3);
+    border-radius: 4px;
+    color: var(--accent-blue);
+    background: rgba(74, 158, 255, 0.12);
+    font-size: 9px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.work-task {
+    margin-top: 2px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+}
+
+.work-resume-label {
+    padding: 2px 6px;
+    border: 1px solid rgba(74, 158, 255, 0.3);
+    border-radius: 4px;
+    color: var(--accent-blue);
+    background: rgba(74, 158, 255, 0.12);
+    font-size: 10px;
+    font-weight: 600;
+}

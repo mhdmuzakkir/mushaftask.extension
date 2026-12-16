@@ -194,7 +194,7 @@
     function updateChatBadge() {
         var messages = loadAllChatMessages();
         var unread = Math.max(0, messages.length - (state.lastReadChatCount || 0));
-        var chatBtn = document.querySelector('.bottom-tab-btn[data-tab="chat"]');
+        var chatBtn = document.querySelector('[data-secondary-tab="chat"]');
         if (!chatBtn) return;
         var badge = chatBtn.querySelector('.chat-badge');
         if (unread > 0) {
@@ -211,7 +211,7 @@
     }
 
     function clearChatBadge() {
-        var chatBtn = document.querySelector('.bottom-tab-btn[data-tab="chat"]');
+        var chatBtn = document.querySelector('[data-secondary-tab="chat"]');
         if (chatBtn) {
             var badge = chatBtn.querySelector('.chat-badge');
             if (badge) badge.remove();

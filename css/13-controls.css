@@ -400,6 +400,53 @@
     /* Prevents reflow from affecting other sections */
 }
 /* Current file adjustments for new layout */
+/* Match the field positions in the Go to Page rows. */
+#navigatePopup .goto-group-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+#navigatePopup .goto-group {
+    display: grid;
+    grid-template-columns: 5em 60px minmax(0, 1fr);
+    align-items: center;
+    text-align: left;
+    gap: 6px;
+}
+#navigatePopup .goto-group label {
+    order: 0;
+    margin: 0;
+    text-align: left;
+}
+#navigatePopup .riwayah-group select {
+    grid-column: 2 / -1;
+}
+#navigatePopup .surah-input,
+#navigatePopup .ayah-input,
+#navigatePopup .surah-select-display,
+#navigatePopup .ayah-select-display {
+    order: 0;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+#navigatePopup .surah-select-display,
+#navigatePopup .ayah-select-display {
+    background-position: right 4px center;
+    padding-left: 8px;
+    padding-right: 18px;
+}
+#navigatePopup .goto-group.page-group {
+    border: 0;
+    padding-right: 0;
+}
+#navigatePopup .goto-input {
+    width: 100%;
+    text-align: center;
+}
+.navigate-page-error {
+    color: var(--accent-red);
+    margin-left: calc(5em + 6px);
+}
 
 #readerRow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; margin: 6px 0; }
 #readerView {
