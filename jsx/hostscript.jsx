@@ -380,3 +380,71 @@ function selectFolderDialog() {
 
 // Log that script loaded
 $.writeln("Mushaf Task Manager ExtendScript loaded successfully");
+
+// Font-Qiraat V12. Plan the whole tree before changing any visibility.
+function applyReaderView(file, rules, labels, reader) {
+    function key(s) { return s.toLowerCase().replace(/[ _-]/g, ""); }
+    if (!app.documents.length || key(app.activeDocument.name) !== key(file))
+        return "The active page changed. Refresh and try again.";
+    var doc = app.activeDocument, changes = [], matches = 0;
+    function owner(path, name) {
+        if (rules.hasOwnProperty(path)) return rules[path];
+        // Additional verified operations can be added after the original migration.
+        if (/^Shared (Farsh|Usul|Imala)\//.test(path) && name.indexOf(" + ") >= 0) {
+            var names = name.split(" + "), include = false;
+            for (var i = 0; i < names.length; i++) {
+                var known = false;
+                for (var j = 0; j < labels.length; j++) if (names[i] === labels[j]) known = true;
+                if (!known) throw Error("Unknown reader in " + path);
+                if (names[i] === reader) include = true;
+            }
+            return include;
+        }
+        if (/^Common Usul\/(Tasheel|Idkhaal|Ibdal|Isqat)$/.test(path)) return true;
+        if (/^(Ibn Kathir|Abu Jafar)\/Common Usul\/(Tasheel|Idkhaal|Ibdal|Isqat)$/.test(path))
+            return path.indexOf("Ibn Kathir/") === 0 ? /^(Bazzi|Qunbul)$/.test(reader) : /^Ibn (Wardan|Jammaz)$/.test(reader);
+        if (/^(Qalun|Ibn Kathir\/(Bazzi|Qunbul)|Abu Jafar\/Ibn (Wardan|Jammaz))\/(Tasheel|Idkhaal|Ibdal|Isqat)$/.test(path))
+            return path.split("/").slice(-2)[0] === reader;
+        return null;
+    }
+    function plan(layer, path) {
+        var on = owner(path, layer.name), children = [];
+        if (on !== null) matches++;
+        else {
+            for (var i = 0; i < layer.layers.length; i++) {
+                var sub = layer.layers[i], item = plan(sub, path + "/" + sub.name);
+                if (item) {
+                    children.push(item);
+                    on = !!on || item.on;
+                }
+            }
+        }
+        return on === null ? null : {layer:layer, on:on, before:layer.visible, children:children};
+    }
+    function apply(item, restore) {
+        var l = item.layer, locked = l.locked, target = restore ? item.before : item.on;
+        try {
+            if (locked) l.locked = false;
+            if (!l.visible && (target || item.children.length)) l.visible = true;
+            for (var i = 0; i < item.children.length; i++) apply(item.children[i], restore);
+            if (l.visible !== target) l.visible = target;
+        } finally { if (locked) l.locked = true; }
+    }
+    var index = -1;
+    try {
+        for (var i = 0; i < doc.layers.length; i++) {
+            var layer = doc.layers[i], entry = plan(layer, layer.name);
+            if (entry) changes.push(entry);
+        }
+        if (!matches) return "No matching reader layers on this page.";
+        for (index = 0; index < changes.length; index++) apply(changes[index], false);
+        app.redraw();
+        return "OK";
+    } catch (e) {
+        var failed = false;
+        for (var j = Math.min(index, changes.length - 1); j >= 0; j--) {
+            try { apply(changes[j], true); } catch (err) { failed = true; }
+        }
+        return "ERROR: " + e + (failed ? " Check layer visibility." : "");
+    }
+}

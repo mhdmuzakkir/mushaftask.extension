@@ -122,6 +122,7 @@ function moveToCompleted() {
         const movedRiwayah = state.currentRiwayah;
         state.currentRiwayah = null;
         state.currentPage = null;
+        window.refreshReaderView(null, null);
         state.currentJuz = null;
         state.projectTasks = [];
         state.pageTasks = [];
@@ -225,6 +226,7 @@ function closePage(saveFirst = false) {
 function resetStateAfterClose() {
     state.currentRiwayah = null;
     state.currentPage = null;
+    window.refreshReaderView(null, null);
     state.currentJuz = null;
     state.projectTasks = [];
     state.pageTasks = [];
@@ -354,6 +356,7 @@ function findAndOpenFile(riwayah, pageNum) {
     
     state.currentRiwayah = riwayah;
     state.currentPage = paddedPage;
+    window.refreshReaderView(paddedPage, riwayah);
     state.currentJuz = juz;
     
     updateLocationDisplay(found.label, found.status, found.display);

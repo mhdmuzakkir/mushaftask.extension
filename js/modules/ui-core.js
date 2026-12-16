@@ -306,6 +306,7 @@ async function refreshCurrentFileUI() {
     console.log('Refreshing current file UI at', new Date().toLocaleTimeString());
     
     const docInfo = await getActiveDocumentInfo();
+    window.refreshReaderView(docInfo && docInfo.page, docInfo && docInfo.riwayah);
     
     if (!docInfo && state.lastDocName) {
         console.log('Tab closed:', state.lastDocName);

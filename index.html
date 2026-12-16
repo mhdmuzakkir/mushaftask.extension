@@ -512,6 +512,13 @@
                         <span class="status-indicator" id="fileStatus"></span>
                     </div>
 
+                    <div id="readerRow" class="hidden">
+                        <label class="path-label" for="readerView">Riwayah layers</label>
+                        <select id="readerView" class="filter-select" title="Change layer visibility on this page">
+                            <option value="" disabled selected>Choose a reading</option>
+                        </select>
+                        <small id="readerMessage" role="alert"></small>
+                    </div>
                     <div class="file-path-bar">
                         <span class="path-label">Location:</span>
                         <span id="fileLocation" class="file-path">-</span>
@@ -795,7 +802,7 @@
                         <h3>Extension Update</h3>
                         <div id="updateStatusContainer">
                             <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">
-                                Current version: <strong id="currentVersionDisplay">2.6.0</strong>
+                                Current version: <strong id="currentVersionDisplay">2.7.0</strong>
                             </p>
                             <p id="updateStatusText" style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
                                 Click Check to look for updates.
@@ -1124,7 +1131,7 @@
         <div class="modal-content changelog-modal-content">
             <div class="changelog-header">
                 <h2>🎉 What's New</h2>
-                <span class="changelog-version" id="changelogVersion">v2.6.0</span>
+                <span class="changelog-version" id="changelogVersion">v2.7.0</span>
             </div>
             <div class="changelog-body" id="changelogBody">
                 <!-- Populated by JS -->
@@ -1148,6 +1155,8 @@
     <script src="js/modules/utils.js"></script>
     <script src="js/modules/drive-scanner.js"></script>
     <script src="js/modules/api.js"></script>
+    <script src="js/modules/reader-profiles.js"></script>
+    <script src="js/modules/reader-view.js"></script>
     <script src="js/modules/illustrator.js"></script>
     <script src="js/modules/settings.js"></script>
     <script src="js/modules/mushaf-data.js"></script>

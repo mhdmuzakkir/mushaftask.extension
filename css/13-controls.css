@@ -400,3 +400,15 @@
     /* Prevents reflow from affecting other sections */
 }
 /* Current file adjustments for new layout */
+
+#readerRow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; margin: 6px 0; }
+#readerView {
+    width: 100%;
+    min-width: 0;
+    font-family: inherit;
+    color-scheme: dark;
+}
+
+#readerView:hover:not(:focus) { border-color: var(--border-light); }
+#readerView option { background: var(--bg-secondary); color: var(--text-primary); }
+#readerMessage { grid-column: 1 / -1; color: var(--accent-orange); }

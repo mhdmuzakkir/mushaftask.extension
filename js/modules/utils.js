@@ -74,6 +74,15 @@
     }
 
     var CHANGELOG = {
+        '2.7.0': {
+            date: 'December 16, 2026',
+            new: [
+                'Choose Riwayah Layers on the Home tab to switch readings on the active Illustrator page.',
+                'Includes Ashabus Silah, Ashabu Hamzah, Basri and Shaami. Choose Bazzi or Qunbul for Ibn Kathir.'
+            ],
+            fixed: [],
+            improved: []
+        },
         '2.6.0': {
             date: 'June 20, 2026',
             new: [
