@@ -88,3 +88,11 @@ See [`UPDATE.md`](UPDATE.md) for the full release protocol.
 ## License
 
 Private project. All rights reserved.
+
+## Local update backups
+
+Before updating or reinstalling an existing extension, the new Windows scripts save a dated copy in `%USERPROFILE%\MushafTask-Backups`. They include untracked and hidden files, Git history, MushafTask settings and the available Symbol Palette settings, layer buttons and colors from the configured project. MushafTask updates also copy the installed companion panels. Keep the project drive connected. A failed backup stops installation. Folders ending in `.incomplete` have not passed verification.
+
+To restore a local edit, close Illustrator, open a verified backup and copy the needed file back into the matching folder under `%APPDATA%\Adobe\CEP\extensions`. The `settings` folder corresponds to `Documents\MushafTaskManager`. Compare files in `symbolPalette-settings` with the shared tasks folder before restoring them, since teammates may have edited them. Snapshots are local and kept until you remove them. Project artwork and task records are outside the backup.
+
+Older updaters lack this protection. For the first upgrade, use the new installer or back up your files manually first.

@@ -31,7 +31,7 @@
             getUpdateStatus: function() { return 'error'; },
             getLastCheckResult: function() { return null; },
             restartIllustrator: function() { return false; },
-            CURRENT_VERSION: '2.8.0',
+            CURRENT_VERSION: '2.8.1',
             isUserInstall: function() { return false; },
             getExtensionPath: function() { return null; }
         };
@@ -96,7 +96,7 @@
         } catch (e) {
             console.error('Error loading version.json:', e);
         }
-        return '2.8.0'; // fallback
+        return '2.8.1'; // fallback
     }
 
     function isUserInstall(extensionPath) {
@@ -311,7 +311,8 @@
             runBatch('update.bat', [extensionPath], function(progress) {
                 if (onProgress) {
                     var percent = 0;
-                    if (progress.stage === 'git') percent = 30;
+                    if (progress.stage === 'backup') percent = 10;
+                    else if (progress.stage === 'git') percent = 30;
                     else if (progress.stage === 'download') percent = 25;
                     else if (progress.stage === 'extract') percent = 60;
                     else if (progress.stage === 'copy') percent = 85;

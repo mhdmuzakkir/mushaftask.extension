@@ -40,7 +40,11 @@ if not exist "%ZIP_FILE%" (
 :: Extract to completely separate temp folder
 echo Extracting...
 mkdir "%UPDATE_DIR%"
-powershell -NoProfile -Command "Expand-Archive -Path '%ZIP_FILE%' -DestinationPath '%UPDATE_DIR%' -Force"
+powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:ZIP_FILE,$env:UPDATE_DIR)"
+if errorlevel 1 (
+    echo [ERROR] Cannot extract package. No files installed.
+    exit /b 1
+)
 
 :: Find the extracted subfolder (GitHub adds -main suffix)
 set "SOURCE_DIR="
@@ -59,14 +63,15 @@ if not defined SOURCE_DIR (
 
 echo Source found: %SOURCE_DIR%
 
-:: Remove old installation if exists
+:: Use the downloaded helper even when install.bat was downloaded on its own.
+if not exist "%SOURCE_DIR%\CSXS\manifest.xml" goto :backup_failed
 if exist "%TARGET_DIR%" (
-    echo Removing old version...
-    rmdir /S /Q "%TARGET_DIR%" 2>nul
-    timeout /t 2 /nobreak >nul
+    if not exist "%SOURCE_DIR%\backup.bat" goto :backup_failed
+    call "%SOURCE_DIR%\backup.bat" "%TARGET_DIR%" install
+    if not "!errorlevel!"=="0" goto :backup_failed
 )
 
-:: Create fresh target
+:: Overlay the new version to retain untracked local files and Git history.
 mkdir "%TARGET_DIR%" 2>nul
 
 :: Copy using ROBOCOPY with explicit excludes to prevent cyclic issues
@@ -76,7 +81,7 @@ set "ROBO_ERR=!errorlevel!"
 
 :: Robocopy exit codes: 0-7 = success, 8+ = error
 if !ROBO_ERR! geq 8 (
-    echo [WARNING] Robocopy had issues (code: !ROBO_ERR!), retrying with xcopy...
+    echo [WARNING] Robocopy had issues ^(code: !ROBO_ERR!^), retrying with xcopy...
     xcopy "%SOURCE_DIR%\*" "%TARGET_DIR%\" /E /Y /I /Q 2>nul
 )
 
@@ -123,3 +128,10 @@ echo 3. Window ^> Extensions ^> Mushaf Task Manager
 echo.
 pause
 endlocal
+exit /b 0
+
+:backup_failed
+echo [ERROR] Package or backup verification failed. Nothing was installed.
+echo Check disk space, file permissions and the project drive.
+pause
+exit /b 1

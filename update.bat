@@ -6,10 +6,12 @@ setlocal EnableDelayedExpansion
 :: ==========================================================
 set "TEMP_SCRIPT=%TEMP%\%~nx0"
 if /I not "%~f0"=="%TEMP_SCRIPT%" (
+    set "BACKUP_SCRIPT=%~dp0backup.bat"
     echo Relocating script to TEMP to prevent self-overwrite crash...
     copy /Y "%~f0" "%TEMP_SCRIPT%" >nul
-    "%TEMP_SCRIPT%" %*
-    exit /b 0
+    if errorlevel 1 exit /b 1
+    call "%TEMP_SCRIPT%" %*
+    exit /b !errorlevel!
 )
 
 :: ==========================================================
@@ -53,6 +55,13 @@ if not exist "%TARGET_DIR%" (
     pause
     exit /b 1
 )
+
+:: Preflight all three installations before any Git pull or ZIP replacement.
+if not defined BACKUP_SCRIPT set "BACKUP_SCRIPT=%TARGET_DIR%\backup.bat"
+echo {"status":"updating","stage":"backup","message":"Backing up extensions and settings..."} > "%STATUS_DIR%\status.json"
+if not exist "%BACKUP_SCRIPT%" goto :backup_failed
+call "%BACKUP_SCRIPT%" "%TARGET_DIR%" update
+if not "!errorlevel!"=="0" goto :backup_failed
 
 :: Check if target is writable
 echo Checking permissions...
@@ -118,7 +127,12 @@ if not exist "%ZIP_FILE%" (
 echo {"status":"extracting","stage":"extract","message":"Extracting update..."} > "%STATUS_DIR%\status.json"
 echo Extracting...
 mkdir "%UPDATE_DIR%"
-powershell -NoProfile -Command "Expand-Archive -Path '%ZIP_FILE%' -DestinationPath '%UPDATE_DIR%' -Force"
+powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:ZIP_FILE,$env:UPDATE_DIR)"
+if errorlevel 1 (
+    echo [ERROR] Cannot extract package. No files installed.
+    echo {"status":"error","stage":"extract","message":"Cannot extract update package."} > "%STATUS_DIR%\status.json"
+    exit /b 1
+)
 
 :: Find the extracted subfolder
 set "SOURCE_DIR="
@@ -200,12 +214,13 @@ if exist "%OR_TARGET%\.git" (
             if %%~zF GTR 0 (
                 if exist "%OR_EXTRACT%" rmdir /S /Q "%OR_EXTRACT%" 2>nul
                 mkdir "%OR_EXTRACT%" 2>nul
-                powershell -NoProfile -Command "Expand-Archive -Path '%OR_ZIP%' -DestinationPath '%OR_EXTRACT%' -Force" >nul 2>&1
+                powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:OR_ZIP,$env:OR_EXTRACT)" >nul 2>&1
                 
+                if errorlevel 1 exit /b 1
                 set "OR_FOUND="
                 for /d %%D in ("%OR_EXTRACT%\*") do (
                     set "OR_FOUND=1"
-                    if exist "%OR_TARGET%" rmdir /S /Q "%OR_TARGET%" 2>nul
+                    if not exist "%%D\CSXS\manifest.xml" exit /b 1
                     mkdir "%OR_TARGET%" 2>nul
                     robocopy "%%D" "%OR_TARGET%" /E /NFL /NDL /NJH /NJS /nc /ns /np >nul 2>&1
                     echo         ornamentReplacer installed successfully via ZIP.
@@ -245,12 +260,13 @@ if exist "%SP_TARGET%\.git" (
             if %%~zF GTR 0 (
                 if exist "%SP_EXTRACT%" rmdir /S /Q "%SP_EXTRACT%" 2>nul
                 mkdir "%SP_EXTRACT%" 2>nul
-                powershell -NoProfile -Command "Expand-Archive -Path '%SP_ZIP%' -DestinationPath '%SP_EXTRACT%' -Force" >nul 2>&1
+                powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:SP_ZIP,$env:SP_EXTRACT)" >nul 2>&1
                 
+                if errorlevel 1 exit /b 1
                 set "SP_FOUND="
                 for /d %%D in ("%SP_EXTRACT%\*") do (
                     set "SP_FOUND=1"
-                    if exist "%SP_TARGET%" rmdir /S /Q "%SP_TARGET%" 2>nul
+                    if not exist "%%D\CSXS\manifest.xml" exit /b 1
                     mkdir "%SP_TARGET%" 2>nul
                     robocopy "%%D" "%SP_TARGET%" /E /NFL /NDL /NJH /NJS /nc /ns /np >nul 2>&1
                     echo         symbolPalette installed successfully via ZIP.
@@ -273,3 +289,9 @@ echo.
 if "%~1"=="" pause
 endlocal
 exit /b 0
+
+:backup_failed
+echo [ERROR] Backup failed. Check disk space, file permissions and project drive.
+echo {"status":"error","stage":"backup","message":"Backup failed. Check disk space, file permissions and the project drive. Nothing was installed."} > "%STATUS_DIR%\status.json"
+if "%~1"=="" pause
+exit /b 1

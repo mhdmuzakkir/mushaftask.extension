@@ -74,6 +74,15 @@
     }
 
     var CHANGELOG = {
+        '2.8.1': {
+            date: 'December 16, 2026',
+            new: [
+                'Future updates save verified copies of your extensions and settings in MushafTask-Backups under your Windows user folder.',
+                'Backups include Symbol Palette settings, layer buttons and colors from your connected project drive.'
+            ],
+            fixed: ['Updates stop before changing files if backup verification fails.'],
+            improved: []
+        },
         '2.8.0': {
             date: 'December 16, 2026',
             new: [
