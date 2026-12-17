@@ -493,6 +493,10 @@
                         <select id="readerView" class="filter-select" title="Change layer visibility on this page">
                             <option value="" disabled selected>Choose a reading</option>
                         </select>
+                        <div class="checkbox-group hidden" id="khilaafRow">
+                            <input type="checkbox" id="khilaafOnly">
+                            <label for="khilaafOnly" title="Hide Quran Text on this page while switching readings">Show khilaaf only</label>
+                        </div>
                         <small id="readerMessage" role="alert"></small>
                     </div>
                     <div class="file-path-bar">
@@ -816,7 +820,7 @@
                         <h3>Extension Update</h3>
                         <div id="updateStatusContainer">
                             <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">
-                                Current version: <strong id="currentVersionDisplay">2.8.1</strong>
+                                Current version: <strong id="currentVersionDisplay">2.9.0</strong>
                             </p>
                             <p id="updateStatusText" style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
                                 Click Check to look for updates.
@@ -1148,7 +1152,7 @@
         <div class="modal-content changelog-modal-content">
             <div class="changelog-header">
                 <h2>🎉 What's New</h2>
-                <span class="changelog-version" id="changelogVersion">v2.8.1</span>
+                <span class="changelog-version" id="changelogVersion">v2.9.0</span>
             </div>
             <div class="changelog-body" id="changelogBody">
                 <!-- Populated by JS -->
@@ -1193,6 +1197,7 @@
     <script src="js/modules/admin.js"></script>
     <script src="js/modules/updater.js"></script>
     <script src="js/modules/chat.js"></script>
+    <script src="js/modules/whole-word-pilots.js"></script>
     <script src="js/modules/event-wiring.js"></script>
 
     <!-- Main Script -->

@@ -501,12 +501,38 @@ function selectFolderDialog() {
 // Log that script loaded
 $.writeln("Mushaf Task Manager ExtendScript loaded successfully");
 
+// Query or change only the top-level shared text layer on the active page.
+function mushafTextVisibility(file, hidden) {
+    if (!app.documents.length || app.activeDocument.name.toLowerCase() !== file.toLowerCase())
+        return "The active page changed. Refresh and try again.";
+    var layer;
+    try { layer = app.activeDocument.layers.getByName("Quran Text"); }
+    catch (e) { return "Quran Text layer unavailable."; }
+    var before = layer.visible, locked = layer.locked;
+    if (typeof hidden === "boolean" && before === hidden) {
+        try {
+            if (locked) layer.locked = false;
+            layer.visible = !hidden;
+            if (layer.visible === hidden) throw Error("Visibility did not change");
+            app.redraw();
+        } catch (err) {
+            layer.visible = before;
+            return "ERROR: " + err;
+        } finally { if (locked) layer.locked = true; }
+    }
+    return layer.visible ? "visible" : "hidden";
+}
+
 // Font-Qiraat V12. Plan the whole tree before changing any visibility.
-function applyReaderView(file, rules, labels, reader) {
+function applyReaderView(file, rules, labels, reader, id) {
     function key(s) { return s.toLowerCase().replace(/[ _-]/g, ""); }
     if (!app.documents.length || key(app.activeDocument.name) !== key(file))
         return "The active page changed. Refresh and try again.";
     var doc = app.activeDocument, changes = [], matches = 0;
+    var roles = {};
+    for (var path in rules) if (rules.hasOwnProperty(path) && /Numbering|Ornament|^(Dimashqi|Madani Akheer|Madani Awwal|Makki|Sila Meem|Common Usul\/Sila Meem)$/.test(path)) roles[path] = rules[path];
+    var result = switchMushafWords(doc, file.substr(0,3), id || reader, roles, false, true);
+    if (result !== null) return result;
     function owner(path, name) {
         if (rules.hasOwnProperty(path)) return rules[path];
         // Additional verified operations can be added after the original migration.
@@ -566,5 +592,134 @@ function applyReaderView(file, rules, labels, reader) {
             try { apply(changes[j], true); } catch (err) { failed = true; }
         }
         return "ERROR: " + e + (failed ? " Check layer visibility." : "");
+    }
+}
+
+// Whole-word pages store ownership on GroupItems, including hidden originals.
+function mushafWordIndex(doc, page) {
+    var groups = doc.groupItems, words = {}, ids = {}, count = 0;
+    for (var i = 0, n = groups.length; i < n; i++) {
+        var g = groups[i], fields = g.name.split(" | ");
+        if (!/^\d{3}$/.test(fields[0]) || fields.length < 2) continue;
+        var address = fields[1];
+        if (fields.length !== 4 || fields[0] !== page || !address || !fields[2] || !fields[3])
+            throw Error(page + " | " + address + " invalid group name");
+        var owners = fields[3].split(" + ");
+        for (var j = 0; j < owners.length; j++) ids[owners[j]] = true;
+        var key = "#" + address;
+        if (!words[key]) { words[key] = []; count++; }
+        words[key].push({group:g, owners:owners});
+    }
+    return {words:words, ids:ids, count:count};
+}
+
+function mushafReaderIds(file) {
+    if (!app.documents.length || app.activeDocument.name.toLowerCase() !== file.toLowerCase()) return "";
+    var ids = mushafWordIndex(app.activeDocument, file.substr(0,3)).ids, result = [];
+    for (var id in ids) if (ids.hasOwnProperty(id) && /^[a-z0-9_]+$/i.test(id)) result.push(id);
+    return result.join(",");
+}
+
+function switchMushafWords(doc, page, reader, rules, force, keepTextState) {
+    var undo = [], locks = [], address = "layers", selected = [], alternatives = [];
+    function set(obj, prop, value, history) {
+        if (obj[prop] === value) return;
+        history.push({obj:obj, prop:prop, old:obj[prop]});
+        obj[prop] = value;
+    }
+    function restore(history) {
+        var failed = false;
+        for (var i = history.length - 1; i >= 0; i--) {
+            var h = history[i];
+            try { h.obj[h.prop] = h.old; } catch (e) { failed = true; }
+        }
+        return failed;
+    }
+    function expose(obj, show) {
+        if (obj.typename === "Document") return;
+        expose(obj.parent, show);
+        set(obj, "locked", false, locks);
+        if (show) {
+            if (obj.typename === "Layer") set(obj, "visible", true, undo);
+            else set(obj, "hidden", false, undo);
+        }
+    }
+    function visible(obj) {
+        while (obj.typename !== "Document") {
+            if (obj.typename === "Layer" ? !obj.visible : obj.hidden) return false;
+            obj = obj.parent;
+        }
+        return true;
+    }
+    function layer(path) {
+        var parts = path.split("/"), node = doc;
+        for (var i = 0; i < parts.length; i++) {
+            try { node = node.layers.getByName(parts[i]); } catch (e) { return null; }
+        }
+        return node;
+    }
+    try {
+        var index = mushafWordIndex(doc, page), words = index.words;
+        var original = layer("Original words"), text = layer("Quran Text");
+        if (!index.count && !original && !force) return null;
+        if (!index.count && force) throw Error("No named word groups on pilot page");
+        if (!text) throw Error("Missing Quran Text");
+        reader = reader.toLowerCase().replace(/[ -]/g,"_");
+        if (reader === "ibn_zakwan") reader = "ibn_dhakwan";
+        var k, i, j, variants, v;
+        for (k in words) if (words.hasOwnProperty(k)) {
+            address = k.substr(1);
+            variants = words[k];
+            var matches = 0;
+            for (i = 0; i < variants.length; i++) {
+                v = variants[i];
+                v.on = false;
+                for (j = 0; j < v.owners.length; j++) if (v.owners[j] === reader) v.on = true;
+                if (v.on) matches++;
+                v.address = address;
+                (v.on ? selected : alternatives).push(v);
+            }
+            if (matches !== 1) throw Error(matches + " matches for " + reader);
+        }
+        // Hide alternatives before exposing their parents. Keep the lock journal separate.
+        for (i = 0; i < alternatives.length; i++) {
+            v = alternatives[i]; address = v.address;
+            expose(v.group, false);
+            set(v.group, "hidden", true, undo);
+        }
+        address = "layers";
+        for (k in rules) if (rules.hasOwnProperty(k)) {
+            var l = layer(k);
+            if (!l) continue;
+            expose(l, rules[k]);
+            set(l, "visible", rules[k], undo);
+        }
+        var showText = !keepTextState || text.visible;
+        if (showText) expose(text, true);
+        if (original) expose(original, true);
+        for (i = 0; i < selected.length; i++) {
+            address = selected[i].address;
+            expose(selected[i].group, true);
+        }
+        for (k in words) if (words.hasOwnProperty(k)) {
+            address = k.substr(1);
+            variants = words[k];
+            for (i = 0; i < variants.length; i++) {
+                v = variants[i];
+                if (v.group.hidden === v.on || visible(v.group) !== v.on) throw Error("Visibility mismatch");
+            }
+        }
+        if (visible(text) !== showText || (original && !visible(original))) throw Error("Shared layers hidden");
+        if (restore(locks)) throw Error("Lock restoration failed");
+        app.redraw();
+        return "OK";
+    } catch (e) {
+        // A failed lock restoration or redraw can leave ancestors locked again.
+        for (var u = 0; u < locks.length; u++) {
+            try { locks[u].obj.locked = false; } catch (ignored) {}
+        }
+        var failed = restore(undo);
+        if (restore(locks)) failed = true;
+        return "ERROR: " + page + " | " + address + " " + e + (failed ? " Check rollback." : "");
     }
 }

@@ -459,3 +459,36 @@
 #readerView:hover:not(:focus) { border-color: var(--border-light); }
 #readerView option { background: var(--bg-secondary); color: var(--text-primary); }
 #readerMessage { grid-column: 1 / -1; color: var(--accent-orange); }
+
+/* Keep the staging controls separate from regular page navigation. */
+#wholeWordPilotGuide {
+    margin-bottom: 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-primary);
+}
+#wholeWordPilotGuide summary { color: var(--accent-blue); }
+#wholeWordPilotGuide p { margin: 6px 0; color: var(--text-secondary); }
+#wholeWordPilotGuide select {
+    display: block;
+    margin-bottom: 6px;
+    padding: 5px 8px;
+    font: inherit;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    color-scheme: dark;
+}
+#wholeWordPilotGuide select:focus { border-color: var(--accent-blue); }
+#wholeWordPilotGuide button { width: 100%; }
+#wholeWordPilotGuide [role="status"] { overflow-wrap: anywhere; }
+
+#khilaafRow {
+    grid-column: 1 / -1;
+    margin: 6px 0 1px;
+    gap: 6px;
+    font-size: 11px;
+}
+#khilaafOnly { width: 13px; height: 13px; margin: 0; cursor: pointer; }
+#khilaafOnly:checked + label { color: var(--accent-blue); }

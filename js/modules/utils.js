@@ -74,6 +74,15 @@
     }
 
     var CHANGELOG = {
+        '2.9.0': {
+            date: 'December 17, 2026',
+            new: [
+                'Select Show khilaaf only below Riwayah Layers to hide Quran Text on this page. Clear it to show the full text again.',
+                'Open whole-word pilots from Go to Page and switch readings from Home.'
+            ],
+            fixed: ['Reader switches check for one visible word per address and stop on conflicting assignments.'],
+            improved: ['Whole-word pages use the reader IDs in Illustrator group names.']
+        },
         '2.8.1': {
             date: 'December 16, 2026',
             new: [
