@@ -10,3 +10,4 @@
 #meemTasks .meem-info:not(:empty){border-left:3px solid var(--accent-blue);background:var(--bg-secondary);border-radius:4px;padding:7px;margin:7px 0;color:var(--text-secondary)}
 #meemTasks strong {color:var(--text-primary)}
 #meemTasks [role=status]:empty {display:none}
+#meemTasks .meem-check {border-top:1px solid var(--border-light);padding-top:6px;margin-top:6px;overflow-wrap:anywhere;color:var(--text-primary)} #meemTasks .meem-check strong {color:var(--accent-orange)}

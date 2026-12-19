@@ -74,6 +74,11 @@
     }
 
     var CHANGELOG = {
+        '2.10.1': {
+            date: 'December 19, 2026',
+            new: ['Review each Meem from top right to bottom left. Move to Completed opens the next pending Meem page.', 'Check Farsh on Meem pages and confirm separately on the saved target edition.'],
+            improved: ['Existing review sign-offs remain separate from Meem transfer checks.']
+        },
         '2.10.0': {
             date: 'December 19, 2026',
             new: [
