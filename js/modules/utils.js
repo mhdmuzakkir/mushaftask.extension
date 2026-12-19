@@ -77,7 +77,7 @@
         '2.10.0': {
             date: 'December 19, 2026',
             new: [
-                'Open Meem in Go to Page to review pending and completed Illustrator pages.',
+                'Open Meem on Home or in Go to Page to review pending and completed Illustrator pages.',
                 'Choose Meem folder lets you select the shared AI-pages folder on your computer.',
                 'Move to Completed saves and closes the matching active Meem page.'
             ],

@@ -1,0 +1,12 @@
+#meemTasks {margin: 0 0 10px; background: var(--bg-primary);border:1px solid var(--border-color);border-radius:8px;display:block}
+#meemTasks summary {font-size:12px; padding:3px 1px;color:var(--accent-blue) !important}
+#meemTasks select,#meemTasks button {box-sizing:border-box;border-radius:5px;font:inherit;height:30px;padding:3px 6px}
+#meemTasks select,#meemTasks option {color:var(--text-primary);background:var(--bg-secondary);border:1px solid var(--border-light);color-scheme:dark}
+#meemTasks button {cursor:pointer}
+#meemTasks button:disabled {opacity:.48;cursor:default}
+#meemTasks button[hidden]{display:none}
+#meemTasks button[title] {background:transparent;color:var(--text-secondary);border:0;height:22px;font-size:11px}
+#meemTasks button[title]:hover {color:var(--accent-blue)}
+#meemTasks .meem-info:not(:empty){border-left:3px solid var(--accent-blue);background:var(--bg-secondary);border-radius:4px;padding:7px;margin:7px 0;color:var(--text-secondary)}
+#meemTasks strong {color:var(--text-primary)}
+#meemTasks [role=status]:empty {display:none}

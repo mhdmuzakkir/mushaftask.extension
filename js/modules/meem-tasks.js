@@ -14,7 +14,14 @@
       <button type="button" style="width:100%" class="btn-primary">Move to Completed</button>
       <button type="button" style="width:100%;margin-top:4px" title="Select the shared Meem/AI-pages folder">Choose Meem folder</button>
       <div role="status" style="overflow-wrap:anywhere;font-size:11px;margin-top:4px"></div>`;
-    box.insertBefore(panel, box.querySelector('.goto-group-container'));
+    const home=document.getElementById('mainPanel');
+    const overview=document.getElementById('pageWorkOverview');
+    home.insertBefore(panel,overview);
+    panel.classList.add('app-card');
+    panel.open=true;
+    const info=document.createElement('div');
+    info.className='meem-info';
+    panel.insertBefore(info,panel.querySelector('button').parentElement.nextSibling);
     const [stage,page] = panel.querySelectorAll('select');
     const [open,complete,choose] = panel.querySelectorAll('button');
     const status = panel.querySelector('[role=status]');
@@ -25,7 +32,45 @@
     const host = code => new Promise(resolve => new CSInterface().evalScript(code,resolve));
     const valid = name => /^\d{3}\.ai$/i.test(name) && +name.slice(0,3)>0 && +name.slice(0,3)<=604;
     const list = dir => fs.readdirSync(dir).filter(valid).sort();
-    let busy=false, revision=0;
+    let busy=false, revision=0, activePath='', checking=false;
+    function details(){
+        const name=path.basename(activePath||'');
+        const pending=valid(name)&&sameMushafPath(activePath,path.join(root,name));
+        const finished=valid(name)&&sameMushafPath(activePath,path.join(done,name));
+        const matched=(pending||finished)&&page.value===name&&!!stage.selectedIndex===finished;
+        complete.disabled=busy||!matched||!pending;
+        complete.hidden=!!stage.selectedIndex;
+        info.textContent='';
+        if(!pending&&!finished) return;
+        const label=document.createElement('strong');
+        label.textContent='Meem · Page '+name.slice(0,3)+' · Juz '+getJuzFromPage(Number(name.slice(0,3)));
+        info.appendChild(label);
+        const note=document.createElement('div');
+        note.textContent=(finished?'Completed':'In progress')+' · '+name;
+        info.appendChild(note);
+        info.title=activePath;
+    }
+    async function sync(force){
+        if(busy||checking) return;
+        checking=true;
+        const id=revision;
+        try{
+            const file=await host('getActiveDocumentPath()');
+            if(busy||id!==revision||(!force&&activePath===file))return;
+            activePath=file;
+            const name=path.basename(file||'');
+            if(valid(name)){
+                const finished=sameMushafPath(file,path.join(done,name));
+                if(finished||sameMushafPath(file,path.join(root,name))){
+                    stage.selectedIndex=finished?1:0;
+                    refresh(false);
+                    if(Array.from(page.options).some(o=>o.value===name))page.value=name;
+                    panel.open=true;
+                }
+            }
+            details();
+        } finally { checking=false; }
+    }
     function refresh(active) {
         if (busy) return;
         const id=++revision;
@@ -41,15 +86,8 @@
             complete.hidden=!!stage.selectedIndex;
             complete.disabled=!page.value;
             status.textContent=page.value?'':'No pages here.';
-            if(active) host('getActiveDocumentPath()').then(file=>{
-                if(!file || busy || revision!==id) return;
-                const name=path.basename(file);
-                if(!valid(name)) return;
-                if(pending.includes(name)&&sameMushafPath(file,path.join(root,name))) stage.selectedIndex=0;
-                else if(finished.includes(name)&&sameMushafPath(file,path.join(done,name))) stage.selectedIndex=1;
-                else return;
-                refresh(false);page.value=name;
-            });
+            details();
+            if(active)sync(true);
         } catch(e) { status.textContent='Choose the shared Meem/AI-pages folder. '+e.message;open.disabled=complete.disabled=true; }
     }
     async function run(move) {
@@ -71,11 +109,11 @@
                 closed=true;
                 moveFileWithoutReplacing(source,target);
                 closed=false;
-                msg=name+' moved to Completed.';
+                activePath='';msg=name+' moved to Completed.';
             } else {
                 const result=await host('openDocument('+JSON.stringify(source)+')');
                 if(result!=='success') throw Error(result||'Could not open page.');
-                msg=name+' opened.';
+                activePath=source;msg=name+' opened.';
             }
         } catch(e) {
             msg=e.message;
@@ -106,7 +144,16 @@
     open.onclick=()=>run(false);
     complete.onclick=()=>run(true);
     stage.onchange=()=>refresh(false);
-    page.onchange=()=>{revision++;status.textContent='';};
+    page.onchange=()=>{revision++;status.textContent='';details();};
     panel.ontoggle=()=>{if(panel.open)refresh(true);};
-    new MutationObserver(()=>{if(!popup.classList.contains('hidden'))refresh(true);}).observe(popup,{attributes:true,attributeFilter:['class']});
+    new MutationObserver(()=>{
+        if(!popup.classList.contains('hidden')){
+            box.insertBefore(panel,box.querySelector('.goto-group-container'));
+        }else{
+            home.insertBefore(panel,overview);
+        }
+        refresh(true);
+    }).observe(popup,{attributes:true,attributeFilter:['class']});
+    refresh(true);
+    setInterval(()=>{if(!document.hidden)sync(false);},3000);
 })();
