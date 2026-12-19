@@ -31,7 +31,7 @@
             getUpdateStatus: function() { return 'error'; },
             getLastCheckResult: function() { return null; },
             restartIllustrator: function() { return false; },
-            CURRENT_VERSION: '2.9.0',
+            CURRENT_VERSION: '2.10.0',
             isUserInstall: function() { return false; },
             getExtensionPath: function() { return null; }
         };
@@ -96,7 +96,7 @@
         } catch (e) {
             console.error('Error loading version.json:', e);
         }
-        return '2.9.0'; // fallback
+        return '2.10.0'; // fallback
     }
 
     function isUserInstall(extensionPath) {
