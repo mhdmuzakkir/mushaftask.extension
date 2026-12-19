@@ -120,7 +120,20 @@
                 doc.selection=null;
                 group.selected=true;
                 if(!group.selected)return 'Select the word layer first.';
-                view.zoom=6;
+                // The descending final mim is the leftmost tall outline after the small waw.
+                var best=null;
+                function scan(item){
+                    if(item.typename==='GroupItem'){
+                        for(var i=0;i<item.pageItems.length;i++)scan(item.pageItems[i]);
+                    }else if(item.typename==='PathItem'||item.typename==='CompoundPathItem'){
+                        var b=item.visibleBounds;
+                        if(b[1]-b[3]>8 && b[0]<rect[0]+9 && (!best||b[0]<best[0]))best=b;
+                    }
+                }
+                scan(group);
+                if(best)rect=[best[0],best[1],Math.min(best[2],best[0]+8),best[3]];
+                view.zoom=12;
+                app.redraw();
                 view.centerPoint=[(rect[0]+rect[2])/2,(rect[1]+rect[3])/2];
             } else {
                 doc.selection=null;
@@ -142,44 +155,62 @@
         const checked=new Set(fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):[]);
         return {all,checked,dir,file,left:all.filter(x=>!checked.has(x[1]))};
     }
-    function showSteps(name,matched){
+    function showSteps(name,matched,finished){
         complete.disabled=true;
         try{
-            const {all,left}=progress(name);
+            const {all,left,checked}=progress(name);
+            const pos=all.findIndex(x=>x[1]===focused);
+            const index=pos>=0?pos:Math.max(0,all.indexOf(left[0]));
+            const [num,key,word]=all[index];
+            complete.disabled=finished||!matched||busy||stepping||left.length>0;
             const line=document.createElement('div');
-            line.textContent=(all.length-left.length)+' / '+all.length+' reviewed';
+            line.textContent=(all.length-left.length)+' / '+all.length+' reviewed · '+(index+1)+' of '+all.length;
             info.appendChild(line);
-            if(!left.length){complete.disabled=!matched||busy;return;}
-            const [num,key,word]=left[0],isHere=focused===key;
             const label=document.createElement('div');
-            label.textContent='L'+num+' · '+key+'   '+word;
+            label.textContent='L'+num+' · '+key+'   '+word+(checked.has(key)?'  ✓':'');
             info.appendChild(label);
-            const step=document.createElement('button');
-            step.type='button';step.className='btn-primary';step.style.width='100%';
-            step.disabled=busy||stepping||!matched;
-            step.textContent=!isHere?'Go to next Meem':left.length===1?'Mark last Meem done':'Mark done & next';
-            step.onclick=async()=>{
-                if(busy||stepping||!matched)return;
-                stepping=true;step.disabled=true;status.textContent='';
-                try{
-                    const current=progress(name);
-                    if(current.left[0]?.[1]!==key)throw Error('Progress changed. Select the next Meem again.');
-                    const args=[path.join(root,name),isHere?key:'',isHere?(left[1]?.[1]||''):key];
-                    const result=await host('('+focusMeem.toString()+')('+args.map(v=>JSON.stringify(v)).join(',')+')');
-                    if(result!=='OK')throw Error(result||'Could not select Meem.');
-                    if(isHere){
-                        const updated=progress(name);
-                        updated.checked.add(key);
-                        fs.mkdirSync(updated.dir,{recursive:true});
-                        const tmp=updated.file+'.'+Date.now()+'.tmp';
-                        fs.writeFileSync(tmp,JSON.stringify(Array.from(updated.checked)),{flag:'wx'});
-                        fs.renameSync(tmp,updated.file);
-                    }
-                    focused=args[2];
-                }catch(e){focused='';status.textContent=e.message;}
-                finally{stepping=false;details();}
-            };
-            info.appendChild(step);
+            const nav=document.createElement('div');
+            nav.className='meem-nav';
+            info.appendChild(nav);
+            function button(parent,text,target,mark=false){
+                const btn=document.createElement('button');
+                btn.type='button';btn.textContent=text;
+                btn.disabled=busy||stepping||!matched||(!mark&&!target);
+                if(parent===info){btn.className='btn-primary';btn.style.width='100%';}
+                btn.onclick=async()=>{
+                    if(busy||stepping||btn.disabled||!matched)return;
+                    stepping=true;revision++;complete.disabled=true;status.textContent='';
+                    try{
+                        if(mark&&(finished||focused!==key||progress(name).checked.has(key)))
+                            throw Error('Progress changed. Select the Meem again.');
+                        const args=[activePath,mark?key:'',target||''];
+                        const result=await host('('+focusMeem.toString()+')('+args.map(v=>JSON.stringify(v)).join(',')+')');
+                        if(result!=='OK')throw Error(result||'Could not select Meem.');
+                        if(mark){
+                            const updated=progress(name);
+                            updated.checked.add(key);
+                            fs.mkdirSync(updated.dir,{recursive:true});
+                            const tmp=updated.file+'.'+Date.now()+'.tmp';
+                            fs.writeFileSync(tmp,JSON.stringify(Array.from(updated.checked)),{flag:'wx'});
+                            fs.renameSync(tmp,updated.file);
+                        }
+                        focused=target||key;
+                    }catch(e){focused='';status.textContent=e.message;}
+                    finally{stepping=false;details();}
+                };
+                parent.appendChild(btn);
+            }
+            button(nav,'Previous',all[index-1]?.[1]);
+            button(nav,'Center',key);
+            button(nav,'Next',all[index+1]?.[1]);
+            if(finished||!left.length)return;
+            if(pos<0||checked.has(key)){
+                button(info,'Go to next Meem',left[0][1]);
+            }else{
+                const remaining=left.filter(x=>x[1]!==key);
+                const next=remaining.find(x=>all.indexOf(x)>index)||remaining[0];
+                button(info,next?'Mark done & next':'Mark last Meem done',next?.[1],true);
+            }
         }catch(e){status.textContent='Check Meem-index.json and page progress. '+e.message;}
     }
 
@@ -198,7 +229,7 @@
         const note=document.createElement('div');
         note.textContent=(finished?'Completed':'In progress')+' · '+name;
         info.appendChild(note);
-        info.title=activePath;if(pending)showSteps(name,matched);review(name,true);
+        info.title=activePath;showSteps(name,matched,finished);review(name,true);
     }
     async function sync(force){
         if(busy||stepping||checking) return;

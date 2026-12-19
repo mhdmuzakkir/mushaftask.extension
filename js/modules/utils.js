@@ -74,6 +74,11 @@
     }
 
     var CHANGELOG = {
+        '2.10.2': {
+            date: 'December 19, 2026',
+            new: ['Previous, Center and Next zoom to the Meem without marking it reviewed.'],
+            improved: ['Mark done and next returns to skipped words before page completion.']
+        },
         '2.10.1': {
             date: 'December 19, 2026',
             new: ['Review each Meem from top right to bottom left. Move to Completed opens the next pending Meem page.', 'Check Farsh on Meem pages and confirm separately on the saved target edition.'],

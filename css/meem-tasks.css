@@ -11,3 +11,4 @@
 #meemTasks strong {color:var(--text-primary)}
 #meemTasks [role=status]:empty {display:none}
 #meemTasks .meem-check {border-top:1px solid var(--border-light);padding-top:6px;margin-top:6px;overflow-wrap:anywhere;color:var(--text-primary)} #meemTasks .meem-check strong {color:var(--accent-orange)}
+#meemTasks .meem-nav {display:flex;gap:4px;margin:6px 0} #meemTasks .meem-nav button {flex:1;min-width:0;padding:0 2px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-light)} #meemTasks .meem-nav button:hover:enabled {border-color:var(--accent-blue)}
