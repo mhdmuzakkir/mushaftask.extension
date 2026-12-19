@@ -26,8 +26,16 @@
     const [open,complete,choose] = panel.querySelectorAll('button');
     const status = panel.querySelector('[role=status]');
     const storageKey='meem.pagesFolder';
-    let root = path.join('G:/My Drive','mushaffiles','Meem','AI-pages');
-    try { root=localStorage.getItem(storageKey)||root; } catch(e) {}
+    const defaultRoot=path.join('G:/My Drive','mushafproject','mushaffiles','Meem','AI-pages');
+    let root=defaultRoot;
+    try {
+        const saved=localStorage.getItem(storageKey);
+        if(saved){
+            const migrated=path.normalize(saved).replace(/([\\/]My Drive[\\/])mushaffiles([\\/]Meem[\\/]AI-pages[\\/]?)$/i,'$1mushafproject/mushaffiles$2');
+            root=path.normalize(migrated);
+            if(root!==saved)localStorage.setItem(storageKey,root);
+        }
+    } catch(e) {}
     let done = path.join(root,'Completed');
     const host = code => new Promise(resolve => new CSInterface().evalScript(code,resolve));
     const valid = name => /^\d{3}\.ai$/i.test(name) && +name.slice(0,3)>0 && +name.slice(0,3)<=604;
@@ -155,6 +163,42 @@
         const checked=new Set(fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):[]);
         return {all,checked,dir,file,left:all.filter(x=>!checked.has(x[1]))};
     }
+    const totalLine=document.createElement('div');
+    totalLine.style.cssText='font-size:11px;color:var(--text-secondary);margin:6px 0 3px;font-variant-numeric:tabular-nums';
+    panel.insertBefore(totalLine,info);
+    let tallyRun=0;
+    async function updateTotal(){
+        const run=++tallyRun,dir=root;
+        try {
+            const io=fs.promises;
+            const index=dir===indexRoot&&catalog?catalog:JSON.parse(await io.readFile(path.join(dir,'Meem-index.json'),'utf8'));
+            const finished=new Set((await io.readdir(path.join(dir,'Completed')).catch(e=>{
+                if(e.code==='ENOENT')return [];
+                throw e;
+            })).filter(valid).map(n=>n.slice(0,3)));
+            const folder=path.join(dir,'Meem-progress');
+            const logs=await io.readdir(folder).catch(e=>{
+                if(e.code==='ENOENT')return [];
+                throw e;
+            });
+            let total=0,reviewed=0;
+            for(const id of Object.keys(index)){
+                total+=index[id].length;
+                if(finished.has(id))reviewed+=index[id].length;
+            }
+            for(const file of logs){
+                const id=file.slice(0,3);
+                if(!/^\d{3}\.json$/.test(file)||!index[id]||finished.has(id))continue;
+                const ids=new Set(JSON.parse(await io.readFile(path.join(folder,file),'utf8')));
+                reviewed+=index[id].filter(entry=>ids.has(entry[1])).length;
+            }
+            if(run!==tallyRun||dir!==root)return;
+            totalLine.textContent='Meems left · '+(total-reviewed).toLocaleString('en-US')+' / '+total.toLocaleString('en-US');
+        } catch(e){
+            if(run===tallyRun)totalLine.textContent='Meem total unavailable · Check Drive';
+        }
+    }
+    setInterval(()=>{if(!document.hidden&&panel.open)updateTotal();},60000);
     function showSteps(name,matched,finished){
         complete.disabled=true;
         try{
@@ -163,11 +207,23 @@
             const index=pos>=0?pos:Math.max(0,all.indexOf(left[0]));
             const [num,key,word]=all[index];
             complete.disabled=finished||!matched||busy||stepping||left.length>0;
+            const count=all.length-left.length;
             const line=document.createElement('div');
-            line.textContent=(all.length-left.length)+' / '+all.length+' reviewed · '+(index+1)+' of '+all.length;
+            line.className='meem-count';
+            line.textContent=count+' / '+all.length+' reviewed';
+            const percent=document.createElement('span');
+            percent.textContent=Math.floor(count*100/all.length)+'%';
+            line.appendChild(percent);
             info.appendChild(line);
+            const bar=document.createElement('progress');
+            bar.className=left.length?'meem-progress':'meem-progress is-complete';
+            bar.max=all.length;
+            bar.value=count;
+            bar.setAttribute('aria-label','Meems reviewed on this page');
+            bar.setAttribute('aria-valuetext',line.firstChild.textContent);
+            info.appendChild(bar);
             const label=document.createElement('div');
-            label.textContent='L'+num+' · '+key+'   '+word+(checked.has(key)?'  ✓':'');
+            label.textContent=(index+1)+' of '+all.length+' \u00b7 L'+num+' · '+key+'   '+word+(checked.has(key)?'  ✓':'');
             info.appendChild(label);
             const nav=document.createElement('div');
             nav.className='meem-nav';
@@ -193,6 +249,7 @@
                             const tmp=updated.file+'.'+Date.now()+'.tmp';
                             fs.writeFileSync(tmp,JSON.stringify(Array.from(updated.checked)),{flag:'wx'});
                             fs.renameSync(tmp,updated.file);
+                            updateTotal();
                         }
                         focused=target||key;
                     }catch(e){focused='';status.textContent=e.message;}
@@ -254,6 +311,7 @@
         } finally { checking=false; }
     }
     function refresh(active) {
+        updateTotal();
         if (busy) return;
         const id=++revision;
         try {

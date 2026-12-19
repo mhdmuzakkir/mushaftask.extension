@@ -74,6 +74,11 @@
     }
 
     var CHANGELOG = {
+        '2.10.3': {
+            date: 'December 19, 2026',
+            new: ['See the page review bar and remaining Meems across all pages.'],
+            improved: ['Mushaf Tasks follows the shared Meem folder into mushafproject automatically.']
+        },
         '2.10.2': {
             date: 'December 19, 2026',
             new: ['Previous, Center and Next zoom to the Meem without marking it reviewed.'],

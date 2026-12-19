@@ -12,3 +12,26 @@
 #meemTasks [role=status]:empty {display:none}
 #meemTasks .meem-check {border-top:1px solid var(--border-light);padding-top:6px;margin-top:6px;overflow-wrap:anywhere;color:var(--text-primary)} #meemTasks .meem-check strong {color:var(--accent-orange)}
 #meemTasks .meem-nav {display:flex;gap:4px;margin:6px 0} #meemTasks .meem-nav button {flex:1;min-width:0;padding:0 2px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-light)} #meemTasks .meem-nav button:hover:enabled {border-color:var(--accent-blue)}
+
+#meemTasks .meem-count {
+    display:flex;
+    justify-content:space-between;
+    margin-top:6px;
+    color:var(--text-primary);
+    font-variant-numeric:tabular-nums;
+}
+#meemTasks .meem-count span {color:var(--accent-blue);font-weight:600}
+#meemTasks .meem-progress {
+    -webkit-appearance:none;
+    appearance:none;
+    display:block;
+    width:100%;
+    height:7px;
+    border:0;
+    border-radius:6px;
+    overflow:hidden;
+    margin:4px 0 6px;
+}
+#meemTasks .meem-progress::-webkit-progress-bar {background:var(--border-light)}
+#meemTasks .meem-progress::-webkit-progress-value {background:var(--accent-blue);border-radius:6px}
+#meemTasks .meem-progress.is-complete::-webkit-progress-value {background:var(--accent-green)}
