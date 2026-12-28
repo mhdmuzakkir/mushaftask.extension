@@ -72,12 +72,15 @@
         const fs=require('fs'),io=fs.promises,path=require('path'),crypto=require('crypto');
         if(!/^\d{3}\.ai$/i.test(name)||path.basename(root)!=='AI-pages'||path.basename(path.dirname(root))!=='Meem')throw Error('Select the main Meem AI-pages folder');
         const parent=path.dirname(root),id=name.slice(0,3);
-        const source=path.join(parent,'Warsh','Meem','AI-pages',name);
+        const base=warshRoot(root);
         const record=path.join(parent,'Sync history',id);
         const registry=path.join(path.dirname(parent),'reports','pc1','Meem Warsh','Verified pages.csv');
         const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
         const read=async file=>JSON.parse(await io.readFile(file,'utf8'));
         const exists=async file=>{try{await io.stat(file);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
+        const pendingSource=path.join(base,name),finishedSource=path.join(base,'Completed',name);
+        if(await exists(pendingSource)===await exists(finishedSource))throw Error('Missing or duplicate Warsh page');
+        const source=await exists(pendingSource)?pendingSource:finishedSource;
         const row=(await io.readFile(registry,'utf8')).split(/\r?\n/).find(s=>s.startsWith('"'+id+'",'));
         if(!row)throw Error('Unverified Warsh page');
         const fields=row.replace(/"/g,'').split(',');
@@ -126,6 +129,10 @@
     panel.style.cssText = 'padding:7px;flex-shrink:0;line-height:1.5';
     panel.innerHTML = `
       <summary style="cursor:pointer;font-weight:bold;color:#52c9be">Meem</summary>
+      <select aria-label="Meem set" style="width:100%;margin-top:5px">
+        <option value="shared">Shared Meem</option>
+        <option value="warsh">Warsh Meem</option>
+      </select>
       <div style="display:flex;gap:6px;margin:7px 0">
         <select aria-label="Meem status" style="flex:1;min-width:0"><option>Pending</option><option>Completed</option></select>
         <select aria-label="Meem page" style="flex:1;min-width:0"></select>
@@ -142,7 +149,7 @@
     const info=document.createElement('div');
     info.className='meem-info';
     panel.insertBefore(info,panel.querySelector('button').parentElement.nextSibling);
-    const [stage,page] = panel.querySelectorAll('select');
+    const [editionSelect,stage,page] = panel.querySelectorAll('select');
     const [open,complete,choose] = panel.querySelectorAll('button');
     const status = panel.querySelector('[role=status]');
     const storageKey='meem.pagesFolder';
@@ -156,7 +163,31 @@
             if(root!==saved)localStorage.setItem(storageKey,root);
         }
     } catch(e) {}
-    let done = path.join(root,'Completed');
+    function warshRoot(base){return path.join(path.dirname(base),'Warsh','Meem','AI-pages');}
+    let sharedRoot=root, warsh=false, done=path.join(root,'Completed');
+    const editionKey='meem.selectedSet';
+    function selectSet(value){
+        warsh=value==='warsh';
+        editionSelect.value=warsh?'warsh':'shared';
+        root=warsh?warshRoot(sharedRoot):sharedRoot;
+        done=path.join(root,'Completed');
+        focused='';
+        stage.selectedIndex=0;
+        page.options.length=0;
+        info.textContent=totalLine.textContent='';
+        complete.disabled=open.disabled=true;
+        try{localStorage.setItem(editionKey,editionSelect.value);}catch(e){}
+    }
+    function readCatalog(){
+        const index=JSON.parse(fs.readFileSync(path.join(sharedRoot,'Meem-index.json'),'utf8'));
+        if(!warsh)return index;
+        const subset={};
+        for(const id of Object.keys(index)){
+            const words=index[id].filter(row=>row[3]);
+            if(words.length)subset[id]=words;
+        }
+        return subset;
+    }
     const host = code => new Promise(resolve => new CSInterface().evalScript(code,resolve));
     const valid = name => /^\d{3}\.ai$/i.test(name) && +name.slice(0,3)>0 && +name.slice(0,3)<=604;
     const list = dir => fs.readdirSync(dir).filter(valid).sort();
@@ -166,17 +197,18 @@
         const edition=/^(\d{3})-(warsh|ashabusilah)\.ai$/i.exec(name);
         if(!meem&&!edition)return;
         try {
-            if(checksRoot!==root||!checks){
-                const source=path.join(root,'Meem-checks.json');
+            if(checksRoot!==sharedRoot||!checks){
+                const source=path.join(sharedRoot,'Meem-checks.json');
                 if(!fs.existsSync(source)){
                     if(meem)info.appendChild(document.createTextNode('Farsh index unavailable. Check Drive before transfer.'));
                     return;
                 }
                 checks=JSON.parse(fs.readFileSync(source,'utf8'));
-                checksRoot=root;
+                checksRoot=sharedRoot;
             }
             const folder=path.join(root,'Farsh-checks');
             for(const t of checks[name.slice(0,3)]||[]){
+                if(meem&&warsh&&t.edition.toLowerCase()!=='warsh')continue;
                 if(edition&&edition[2].toLowerCase()!==t.edition.toLowerCase().replace(/ /g,''))continue;
                 if(!/^[WS]-\d+-\d+-\d+$/.test(t.id))continue;
                 const marker=path.join(folder,t.id+'.json');
@@ -274,7 +306,7 @@
     let indexRoot='',catalog,focused='',stepping=false;
     function progress(name){
         if(!catalog||root!==indexRoot){
-            catalog=JSON.parse(fs.readFileSync(path.join(root,'Meem-index.json'),'utf8'));
+            catalog=readCatalog();
             indexRoot=root;
         }
         const id=name.slice(0,3), all=catalog[id];
@@ -291,7 +323,7 @@
         const run=++tallyRun,dir=root;
         try {
             const io=fs.promises;
-            const index=dir===indexRoot&&catalog?catalog:JSON.parse(await io.readFile(path.join(dir,'Meem-index.json'),'utf8'));
+            const index=dir===indexRoot&&catalog?catalog:readCatalog();
             const finished=new Set((await io.readdir(path.join(dir,'Completed')).catch(e=>{
                 if(e.code==='ENOENT')return [];
                 throw e;
@@ -327,7 +359,7 @@
             const index=pos>=0?pos:Math.max(0,all.indexOf(left[0]));
             const [num,key,word]=all[index];
             complete.disabled=finished||!matched||busy||stepping||left.length>0;
-            const count=all.length-left.length;
+            const count=finished?all.length:all.length-left.length;
             const line=document.createElement('div');
             line.className='meem-count';
             line.textContent=count+' / '+all.length+' reviewed';
@@ -336,7 +368,7 @@
             line.appendChild(percent);
             info.appendChild(line);
             const bar=document.createElement('progress');
-            bar.className=left.length?'meem-progress':'meem-progress is-complete';
+            bar.className=!finished&&left.length?'meem-progress':'meem-progress is-complete';
             bar.max=all.length;
             bar.value=count;
             bar.setAttribute('aria-label','Meems reviewed on this page');
@@ -401,7 +433,7 @@
         info.textContent='';
         if(!pending&&!finished){review(name,false);return;}
         const label=document.createElement('strong');
-        label.textContent='Meem · Page '+name.slice(0,3)+' · Juz '+getJuzFromPage(Number(name.slice(0,3)));
+        label.textContent=editionSelect.options[editionSelect.selectedIndex].text+' · Page '+name.slice(0,3)+' · Juz '+getJuzFromPage(Number(name.slice(0,3)));
         info.appendChild(label);
         const note=document.createElement('div');
         note.textContent=(finished?'Completed':'In progress')+' · '+name;
@@ -417,16 +449,21 @@
     panel.appendChild(syncNotice);panel.appendChild(retrySync);
     let watching='',lastSeen='',retryFile='',syncRunning=false;
     function warshPage(file){
-        return !!file&&valid(path.basename(file))&&sameMushafPath(path.dirname(file),path.join(path.dirname(root),'Warsh','Meem','AI-pages'));
+        return inSet(file,warshRoot(sharedRoot));
+    }
+    function inSet(file,base){
+        if(!file||!valid(path.basename(file)))return false;
+        const dir=path.dirname(file);
+        return sameMushafPath(dir,base)||sameMushafPath(dir,path.join(base,'Completed'));
     }
     async function checkWarsh(file,forced){
         if(!warshPage(file)||syncRunning||busy||stepping)return;
         let owns=false;
-        const name=path.basename(file),selectedRoot=root;
+        const name=path.basename(file),selectedRoot=sharedRoot;
         try{
             const stat=await fs.promises.stat(file);
             const signature=file+'|'+stat.size+'|'+stat.mtimeMs;
-            if((!forced&&signature===lastSeen)||syncRunning||busy||stepping||root!==selectedRoot)return;
+            if((!forced&&signature===lastSeen)||syncRunning||busy||stepping||sharedRoot!==selectedRoot)return;
             if(!forced&&Date.now()-stat.mtimeMs<1200)return;
             lastSeen=signature;
             owns=true;syncRunning=true;busy=true;retrySync.hidden=true;
@@ -438,7 +475,7 @@
             retryFile=file;retrySync.hidden=false;
             syncNotice.textContent='Warsh '+name+' · '+error.message;
         } finally{
-            if(owns){busy=false;syncRunning=false;}
+            if(owns){busy=false;syncRunning=false;details();}
         }
     }
     retrySync.onclick=()=>checkWarsh(retryFile,true);
@@ -461,6 +498,8 @@
             if(file!==activePath)focused='';activePath=file;
             const name=path.basename(file||'');
             if(valid(name)){
+                if(warshPage(file)&&!warsh)selectSet('warsh');
+                else if(inSet(file,sharedRoot)&&warsh)selectSet('shared');
                 const finished=sameMushafPath(file,path.join(done,name));
                 if(finished||sameMushafPath(file,path.join(root,name))){
                     stage.selectedIndex=finished?1:0;
@@ -479,7 +518,7 @@
         const id=++revision;
         try {
             const pending=list(root), finished=fs.existsSync(done)?list(done):[];
-            panel.querySelector('summary').textContent='Meem · '+pending.length+' pending · '+finished.length+' completed';
+            panel.querySelector('summary').textContent=editionSelect.options[editionSelect.selectedIndex].text+' · '+pending.length+' pending · '+finished.length+' completed';
             const selected=page.value;
             const names=stage.selectedIndex?finished:pending;
             page.options.length=0;
@@ -490,15 +529,28 @@
             complete.disabled=!page.value;
             status.textContent=page.value?'':'No pages here.';
             details();
-            if(active)sync(true);
-        } catch(e) { status.textContent='Choose the shared Meem/AI-pages folder. '+e.message;open.disabled=complete.disabled=true; }
+            if(active)sync(!activePath);
+        } catch(e) {
+            page.options.length=0;
+            panel.querySelector('summary').textContent=editionSelect.options[editionSelect.selectedIndex].text;
+            status.textContent=(warsh?'Check Warsh/Meem/AI-pages. ':'Choose the shared Meem/AI-pages folder. ')+e.message;
+            open.disabled=complete.disabled=true;
+        }
     }
     async function run(move) {
         const name=page.value;
         if(busy||stepping||!valid(name)||(move&&stage.selectedIndex)) return;
+        // Flush saved Warsh edits before switching to another file, particularly
+        // the shared copy, which Illustrator cannot safely replace once open.
+        if(!move && warshPage(activePath) && !sameMushafPath(activePath,path.join(stage.selectedIndex?done:root,name))){
+            const prior=activePath,rev=revision;
+            await checkWarsh(prior,true);
+            if(revision!==rev||busy||stepping||page.value!==name)return;
+            if(watching===prior)watching='';
+        }
         const source=path.join(stage.selectedIndex?done:root,name), target=path.join(done,name);
         focused='';busy=true;revision++;
-        stage.disabled=page.disabled=open.disabled=complete.disabled=true;
+        editionSelect.disabled=stage.disabled=page.disabled=open.disabled=complete.disabled=true;
         let msg,closed=false;
         try {
             if(!fs.existsSync(source)) throw Error('Page unavailable. Check Drive.');
@@ -511,7 +563,13 @@
                 const result=await host('saveAndCloseMushafPage('+JSON.stringify(source)+')');
                 if(result!=='closed') throw Error(result||'Could not save the page.');
                 closed=true;
+                if(warsh){
+                    status.textContent='Syncing Warsh changes before completing…';
+                    syncNotice.textContent=await syncWarshPage(sharedRoot,name,host,copyMeemArtwork);
+                    retryFile='';retrySync.hidden=true;
+                }
                 moveFileWithoutReplacing(source,target);
+                if(warsh&&watching&&sameMushafPath(watching,source))watching='';
                 closed=false;
                 activePath='';msg=name+' moved to Completed.';
                 try {
@@ -535,7 +593,7 @@
             msg=e.message;
             if(closed&&fs.existsSync(source)) await host('openDocument('+JSON.stringify(source)+')');
         } finally {
-            busy=false;stage.disabled=page.disabled=false;
+            busy=false;editionSelect.disabled=stage.disabled=page.disabled=false;
             refresh(false);
             if(move&&activePath&&sameMushafPath(path.dirname(activePath),root)){
                 page.value=path.basename(activePath);details();
@@ -546,7 +604,7 @@
     if(choose) choose.onclick=async()=>{
         if(busy||stepping) return;
         const selected=await host('selectFolderDialog()');
-        if(!selected||selected==='null'||busy) return;
+        if(!selected||selected==='null'||busy||stepping) return;
         try {
             const candidate=path.normalize(selected);
             if(path.basename(path.dirname(path.dirname(candidate))).toLowerCase()==='warsh'||warshPage(path.join(candidate,'003.ai')))throw Error('Select the shared Meem/AI-pages folder. Warsh sync uses its sibling folder.');
@@ -556,11 +614,21 @@
                 throw Error('Choose the AI-pages folder inside Meem.');
             }
             localStorage.setItem(storageKey,candidate);
-            root=candidate;
-            done=completed;
+            sharedRoot=candidate;
+            watching=retryFile=lastSeen='';
+            retrySync.hidden=true;syncNotice.textContent='';
+            selectSet(editionSelect.value);
             stage.selectedIndex=0;
             refresh(true);
         } catch(e) { status.textContent=e.message; }
+    };
+    let initial='shared';
+    try{initial=localStorage.getItem(editionKey);}catch(e){}
+    selectSet(initial);
+    editionSelect.onchange=()=>{
+        if(busy||stepping){editionSelect.value=warsh?'warsh':'shared';return;}
+        selectSet(editionSelect.value);
+        refresh(false);
     };
     open.onclick=()=>run(false);
     complete.onclick=()=>run(true);
