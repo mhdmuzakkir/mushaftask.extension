@@ -74,6 +74,11 @@
     }
 
     var CHANGELOG = {
+        '2.10.4': {
+            date: 'December 28, 2026',
+            new: ['Saving a Warsh-only Meem page with Mushaf Tasks open updates its matching groups in the shared review page.'],
+            improved: ['Keeps Madd separate, backs up the shared page and flags independent edits for review.']
+        },
         '2.10.3': {
             date: 'December 19, 2026',
             new: ['See the page review bar and remaining Meems across all pages.'],

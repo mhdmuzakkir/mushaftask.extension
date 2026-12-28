@@ -1,4 +1,124 @@
 (function () {
+    function copyMeemArtwork(input,output,target,keys) {
+        var src=null,dst=null,active=app.documents.length?app.activeDocument:null;
+        var old=app.userInteractionLevel;
+        function collect(doc,shared){
+            var master=doc.layers.getByName("Meem"),w=master.layers.getByName("Warsh Included"),m=w.layers.getByName("Madd");
+            var map={},groups=[],i,k;
+            if(master.layers.length!==(shared?2:1)||w.layers.length!==1||m.layers.length||master.pageItems.length)throw Error("Unexpected Meem layers");
+            if(shared)master.layers.getByName("Rest");
+            for(i=0;i<keys.length;i++){
+                var suffix=keys[i].replace(/:/g,"-");
+                for(k=0;k<2;k++){
+                    var layer=k?m:w,found=null;
+                    for(var j=0;j<layer.pageItems.length;j++){
+                        var g=layer.pageItems[j],name=g.name;
+                        if(g.typename==="GroupItem"&&(k?name==="Madd-"+suffix||name==="madd-"+suffix:name==="kum-"+suffix||name==="Word-"+suffix||name==="Check-"+suffix)){
+                            if(found)throw Error("Duplicate "+suffix);
+                            found=g;
+                        }
+                    }
+                    if(!found||!found.pageItems.length||found.hidden||found.locked)throw Error("Check word or madd "+suffix);
+                    groups.push(found);
+                }
+            }
+            if(w.pageItems.length!==keys.length||m.pageItems.length!==keys.length)throw Error("Unexpected loose or missing items");
+            return groups;
+        }
+        function signature(o){
+            var a=[o.name,o.typename],b=o.geometricBounds;
+            for(var k=0;k<4;k++)a.push(Math.round(b[k]*100));
+            if(o.typename==='GroupItem')a.push(o.pageItems.length);
+            return a.join('|');
+        }
+        function other(doc){
+            var r=doc.layers.getByName("Meem").layers.getByName("Rest"),b=doc.layers.getByName("Border"),out=[b.pageItems.length,b.locked,b.visible];
+            for(var i=0;i<r.pageItems.length;i++)out.push(signature(r.pageItems[i]));
+            return out.join('#');
+        }
+        try{
+            for(var i=0;i<app.documents.length;i++){
+                var fn="";
+                try{fn=app.documents[i].fullName.fsName.toLowerCase();}catch(ignore){}
+                if(fn===File(target).fsName.toLowerCase())throw Error("Close the shared page first");
+            }
+            app.userInteractionLevel=UserInteractionLevel.DONTDISPLAYALERTS;
+            src=app.open(File(input));dst=app.open(File(output));
+            if(src.artboards[0].artboardRect.join()!=dst.artboards[0].artboardRect.join())throw Error("Artboards differ");
+            var a=collect(src,false),b=collect(dst,true),keep=other(dst),count=0,expected=[];
+            for(i=0;i<a.length;i++){
+                if(a[i].name!==b[i].name)throw Error("Different group name");
+                expected.push(signature(a[i]));
+
+                var g=a[i].duplicate(b[i].layer,ElementPlacement.PLACEATEND);
+                if(signature(g)!==expected[i])throw Error("Copied geometry differs "+a[i].name);
+                b[i].remove();count++;
+            }
+            if(!count)return "OK 0";
+            dst.save();dst.close(SaveOptions.DONOTSAVECHANGES);dst=null;
+            dst=app.open(File(output));b=collect(dst,true);
+            if(other(dst)!==keep)throw Error("Rest or border changed");
+            for(i=0;i<b.length;i++)if(signature(b[i])!==expected[i])throw Error("Saved geometry differs "+b[i].name);
+            return "OK "+count;
+        }catch(err){return "Hold: "+err.message+" (line "+err.line+")";}
+        finally{
+            if(dst)dst.close(SaveOptions.DONOTSAVECHANGES);
+            if(src)src.close(SaveOptions.DONOTSAVECHANGES);
+            app.userInteractionLevel=old;
+            if(active)active.activate();
+        }
+    }
+    async function syncWarshPage(root,name,host,copyMeemArtwork){
+        const fs=require('fs'),io=fs.promises,path=require('path'),crypto=require('crypto');
+        if(!/^\d{3}\.ai$/i.test(name)||path.basename(root)!=='AI-pages'||path.basename(path.dirname(root))!=='Meem')throw Error('Select the main Meem AI-pages folder');
+        const parent=path.dirname(root),id=name.slice(0,3);
+        const source=path.join(parent,'Warsh','Meem','AI-pages',name);
+        const record=path.join(parent,'Sync history',id);
+        const registry=path.join(path.dirname(parent),'reports','pc1','Meem Warsh','Verified pages.csv');
+        const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
+        const read=async file=>JSON.parse(await io.readFile(file,'utf8'));
+        const exists=async file=>{try{await io.stat(file);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
+        const row=(await io.readFile(registry,'utf8')).split(/\r?\n/).find(s=>s.startsWith('"'+id+'",'));
+        if(!row)throw Error('Unverified Warsh page');
+        const fields=row.replace(/"/g,'').split(',');
+        const keys=(await read(path.join(root,'Meem-index.json')))[id].filter(x=>x[3]).map(x=>x[1]);
+        if(fields[2]!=='verified'||!keys.length||keys.slice().sort().join(' ')!==fields[3].split(' ').sort().join(' '))throw Error('Word IDs differ');
+        const journal=path.join(record,'current.json');
+        const baseline=await exists(journal)?await read(journal):{warsh:fields[5].toLowerCase(),shared:fields[4].toLowerCase()};
+        const data=await io.readFile(source),hash=digest(data);
+        if(hash===baseline.warsh)return 'Already synced';
+        const pending=path.join(root,name),complete=path.join(root,'Completed',name);
+        if(await exists(pending)===await exists(complete))throw Error('Missing or duplicate shared page');
+        const target=await exists(pending)?pending:complete;
+        const previous=await io.readFile(target);
+        if(digest(previous)!==baseline.shared)throw Error('Shared page edited separately. Compare both versions.');
+        await io.mkdir(record,{recursive:true});
+        const lock=path.join(record,'busy');
+        await io.mkdir(lock);
+        const stamp=Date.now()+'-'+crypto.randomBytes(4).toString('hex');
+        const tmp=await io.mkdtemp(path.join(require('os').tmpdir(),'MeemProof-'));
+        const input=path.join(tmp,'input.ai'),output=path.join(tmp,'output.ai');
+        try{
+            await io.writeFile(input,data);await io.writeFile(output,previous);
+            const result=await host('('+copyMeemArtwork.toString()+').apply(null,'+JSON.stringify([input,output,target,keys])+')');
+            if(result!=='OK '+keys.length*2)throw Error(result||'Illustrator did not verify the copy');
+            const ready=await io.readFile(output);
+            const receipt={warsh:hash,shared:digest(ready),previous:baseline.shared,keys,stamp};
+            const proof=path.join(record,stamp+'.ai'),temp=path.join(record,stamp+'.json');
+            await io.writeFile(path.join(record,stamp+'-before.ai'),previous,{flag:'wx'});
+            await io.writeFile(proof,ready,{flag:'wx'});
+            await io.writeFile(temp,JSON.stringify(receipt),{flag:'wx'});
+            if(digest(await io.readFile(source))!==hash||digest(await io.readFile(target))!==baseline.shared||digest(await io.readFile(proof))!==receipt.shared)throw Error('Page changed during sync. Retry.');
+            await io.rename(proof,target);
+            if(digest(await io.readFile(target))!==receipt.shared)throw Error('Check sync history before continuing');
+            await io.rename(temp,journal);
+            return 'Synced '+keys.length+' shared Meems';
+        }finally{
+            await io.rmdir(lock);
+            for(const f of [input,output])await io.unlink(f).catch(()=>{});
+            await io.rmdir(tmp).catch(()=>{});
+        }
+    }
     const popup = document.getElementById('navigatePopup');
     const box = popup.querySelector('.popup-content');
     const panel = document.createElement('details');
@@ -288,12 +408,55 @@
         info.appendChild(note);
         info.title=activePath;showSteps(name,matched,finished);review(name,true);
     }
+    // Warsh-only AI pages feed the shared review pages. Never target production Ajza.
+    const syncNotice=document.createElement('div');
+    syncNotice.setAttribute('role','status');
+    syncNotice.style.cssText='font-size:11px;line-height:1.4;overflow-wrap:anywhere';
+    const retrySync=document.createElement('button');
+    retrySync.type='button';retrySync.textContent='Retry Warsh sync';retrySync.hidden=true;
+    panel.appendChild(syncNotice);panel.appendChild(retrySync);
+    let watching='',lastSeen='',retryFile='',syncRunning=false;
+    function warshPage(file){
+        return !!file&&valid(path.basename(file))&&sameMushafPath(path.dirname(file),path.join(path.dirname(root),'Warsh','Meem','AI-pages'));
+    }
+    async function checkWarsh(file,forced){
+        if(!warshPage(file)||syncRunning||busy||stepping)return;
+        let owns=false;
+        const name=path.basename(file),selectedRoot=root;
+        try{
+            const stat=await fs.promises.stat(file);
+            const signature=file+'|'+stat.size+'|'+stat.mtimeMs;
+            if((!forced&&signature===lastSeen)||syncRunning||busy||stepping||root!==selectedRoot)return;
+            if(!forced&&Date.now()-stat.mtimeMs<1200)return;
+            lastSeen=signature;
+            owns=true;syncRunning=true;busy=true;retrySync.hidden=true;
+            syncNotice.textContent='Checking Warsh '+name+'…';
+            const result=await syncWarshPage(selectedRoot,name,host,copyMeemArtwork);
+            syncNotice.textContent='Warsh '+name+' · '+result;
+            retryFile='';
+        } catch(error){
+            retryFile=file;retrySync.hidden=false;
+            syncNotice.textContent='Warsh '+name+' · '+error.message;
+        } finally{
+            if(owns){busy=false;syncRunning=false;}
+        }
+    }
+    retrySync.onclick=()=>checkWarsh(retryFile,true);
+
     async function sync(force){
         if(busy||stepping||checking) return;
         checking=true;
         const id=revision;
         try{
             const file=await host('getActiveDocumentPath()');
+            if(busy||id!==revision)return;
+            const prior=watching;
+            watching=warshPage(file)?file:'';
+            if(prior&&prior!==watching)await checkWarsh(prior,true);
+            if(watching){
+                if(prior!==watching)panel.open=true;
+                await checkWarsh(watching,false);
+            }
             if(busy||id!==revision||(!force&&activePath===file))return;
             if(file!==activePath)focused='';activePath=file;
             const name=path.basename(file||'');
@@ -386,6 +549,7 @@
         if(!selected||selected==='null'||busy) return;
         try {
             const candidate=path.normalize(selected);
+            if(path.basename(path.dirname(path.dirname(candidate))).toLowerCase()==='warsh'||warshPage(path.join(candidate,'003.ai')))throw Error('Select the shared Meem/AI-pages folder. Warsh sync uses its sibling folder.');
             const completed=path.join(candidate,'Completed');
             if(path.basename(candidate).toLowerCase()!=='ai-pages' ||
                (!list(candidate).length && !(fs.existsSync(completed)&&list(completed).length))) {
