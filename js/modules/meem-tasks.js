@@ -167,7 +167,17 @@
     let sharedRoot=root, warsh=false, done=path.join(root,'Completed');
     const editionKey='meem.selectedSet';
     function selectSet(value){
-        warsh=value==='warsh';
+        // Keep standalone tasks accessible only while there is work in the queue.
+        const option=editionSelect.querySelector('option[value="warsh"]');
+        let finished=false;
+        try{
+            const folder=warshRoot(sharedRoot);
+            finished=!list(folder).length&&list(path.join(folder,'Completed')).length>0;
+        }catch(ignore){}
+        option.hidden=option.disabled=finished;
+        editionSelect.hidden=finished;
+        warsh=!finished&&value==='warsh';
+
         editionSelect.value=warsh?'warsh':'shared';
         root=warsh?warshRoot(sharedRoot):sharedRoot;
         done=path.join(root,'Completed');
@@ -615,6 +625,7 @@
             }
             localStorage.setItem(storageKey,candidate);
             sharedRoot=candidate;
+            if(nav.open)loadReview();
             watching=retryFile=lastSeen='';
             retrySync.hidden=true;syncNotice.textContent='';
             selectSet(editionSelect.value);
@@ -634,6 +645,210 @@
     complete.onclick=()=>run(true);
     stage.onchange=()=>refresh(false);
     page.onchange=()=>{revision++;status.textContent='';details();};
+    // Runs inside Illustrator. Locate the transferred group by its unique Madd child.
+    function showWarshMeem(file,key,previous){
+        function opened(f){
+            for(var i=0;i<app.documents.length;i++){
+                try{if(app.documents[i].fullName.fsName.toLowerCase()==f.fsName.toLowerCase())return app.documents[i];}catch(ignore){}
+            }
+            return null;
+        }
+        try{
+            var target=new File(file),d=opened(target),fresh=!d;
+            if(!target.exists)return 'Missing '+file;
+            if(!d)d=app.open(target);
+            d.activate();
+            var layers=d.layers.getByName('Warsh').layers,needle='madd-'+key.replace(/:/g,'-'),hit=null;
+            for(var i=0;i<layers.length&&!hit;i++){
+                var layer=layers[i];
+                if(!layer.visible)continue;
+                for(var j=0;j<layer.groupItems.length&&!hit;j++){
+                    var g=layer.groupItems[j];
+                    if(g.hidden)continue;
+                    for(var k=0;k<g.groupItems.length;k++){
+                        if(g.groupItems[k].name.toLowerCase()==needle){hit=g;break;}
+                    }
+                }
+            }
+            if(!hit)return 'No visible Warsh meem for '+key;
+            var bounds=hit.visibleBounds,v=d.views[0];
+            d.selection=null;
+            if(hit.editable)hit.selected=true;
+            v.zoom=6;
+            v.centerPoint=[(bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2];
+            if(previous){
+                var old=opened(new File(previous));
+                if(old&&old!=d&&old.saved)old.close(SaveOptions.DONOTSAVECHANGES);
+            }
+            d.activate();app.redraw();
+            return fresh?'NEW':'OPEN';
+        }catch(e){return 'Warsh '+key+' - '+e;}
+    }
+    const nav=document.createElement('details');
+    nav.className='warsh-review';
+    nav.innerHTML='<summary>Review Warsh Mushaf</summary>'+
+        '<label><input type="checkbox"> Flagged only</label>'+
+        '<div><button>Prev page</button><select aria-label="Warsh Mushaf page"></select><button>Next page</button></div>'+
+        '<select aria-label="Warsh meem" style="width:100%;margin:4px 0"></select>'+
+        '<div><button>Prev meem</button><button class="btn-primary">Show</button><button>Next meem</button></div>'+
+        '<div><button>Mark checked</button><button class="btn-primary">Check &amp; next</button><button>Resume</button></div>'+
+        '<progress class="meem-progress" aria-label="Warsh review progress"></progress><div class="meem-count"></div>'+
+        '<div role="status" style="font-size:11px;overflow-wrap:anywhere"></div>';
+    panel.insertBefore(nav,editionSelect);
+    const [pg,word]=nav.querySelectorAll('select'),only=nav.querySelector('input');
+    const [backPage,aheadPage,backWord,show,aheadWord,markReview,checkNext,resumeReview]=nav.querySelectorAll('button');
+    const notice=nav.lastElementChild;
+    for(const el of nav.querySelectorAll('button,select')){
+        el.style.cssText+=';min-width:0;flex:1;padding:3px 1px;font-size:11px;white-space:normal';
+        if(el.tagName==='BUTTON'){
+            el.type='button';
+            if(!el.className)el.className='btn-secondary';
+        }
+    }
+    for(const el of [pg.parentElement,show.parentElement,markReview.parentElement])el.style.cssText='display:flex;gap:3px';
+    let entries=[],starts=[],cursor=0,owned='',navRoot='';
+    const checkCount=notice.previousElementSibling;
+    const meter=nav.querySelector('progress');
+    const reviewStore=()=> 'warsh.mushaf.checklist.v1.'+sharedRoot.toLowerCase();
+    let marked=new Set(),shownKey='',shownFile='';
+    function nextUnchecked(start){
+        for(let j=0;j<entries.length;j++){
+            const i=(start+j)%entries.length;
+            if(!marked.has(entries[i].key))return i;
+        }
+        return -1;
+    }
+    function paintReview(){
+        const row=entries[cursor];
+        for(const el of nav.querySelectorAll('select,button'))el.disabled=!row||stepping;
+        only.disabled=stepping;
+        checkCount.textContent='';meter.value=0;
+        if(!row){notice.textContent='No matching Warsh meems.';return;}
+        const count=entries.filter(a=>marked.has(a.key)).length;
+        meter.max=entries.length;meter.value=count;
+        meter.className='meem-progress'+(count===entries.length?' is-complete':'');
+        const checked=marked.has(row.key);
+        const lastOnPage=!checked&&!entries.some(a=>a.n===row.n&&a.key!==row.key&&!marked.has(a.key));
+        markReview.textContent=checked?'Uncheck':'Mark checked';
+        if(lastOnPage)markReview.textContent=count+1===entries.length?'Check & save':'Save & next';
+        checkNext.hidden=lastOnPage;
+        markReview.disabled=stepping||shownKey!==row.key||shownFile!==activePath;
+        checkNext.disabled=markReview.disabled||checked;
+        resumeReview.disabled=stepping||count===entries.length;
+        checkCount.textContent=(checked?'✓ Checked':'Unchecked')+' · '+count+' / '+entries.length+' checked'+(only.checked?' (flagged)':'');
+        pg.value=row.n;
+        const p=pg.selectedIndex;
+        word.options.length=0;
+        for(let i=starts[p];i<entries.length&&entries[i].n===row.n;i++){
+            const a=entries[i];
+            word.add(new Option((marked.has(a.key)?'✓ ':'')+(a.flag?'⚑ ':'')+'L'+a.line+' · '+a.key+'   '+a.text,String(i)));
+        }
+        word.value=String(cursor);
+        backPage.disabled=stepping||p===0;
+        aheadPage.disabled=stepping||p===starts.length-1;
+        backWord.disabled=stepping||cursor===0;
+        aheadWord.disabled=stepping||cursor===entries.length-1;
+        notice.textContent='Page '+(p+1)+' / '+starts.length+' · Meem '+(cursor+1)+' / '+entries.length+(row.flag?' · Flagged':'');
+    }
+    function loadReview(){
+        const last=entries[cursor];
+        entries=[];starts=[];pg.options.length=word.options.length=0;
+        try{
+            const read=name=>JSON.parse(fs.readFileSync(path.join(sharedRoot,name),'utf8').replace(/^\uFEFF/,''));
+            const index=read('Meem-index.json'),flags=read('Meem-checks.json');
+            for(const n of Object.keys(index).sort()){
+                const start=entries.length;
+                for(const [line,key,text,included] of index[n]){
+                    if(!included)continue;
+                    const flag=(flags[n]||[]).some(t=>t.edition==='Warsh'&&t.address===key);
+                    if(!only.checked||flag)entries.push({n,line,key,text,flag});
+                }
+                if(start<entries.length){starts.push(start);pg.add(new Option(n,n));}
+            }
+            navRoot=sharedRoot;
+            marked=new Set(JSON.parse(localStorage.getItem(reviewStore())||'[]'));
+            const saved=last?last.key:localStorage.getItem('warsh.review.key');
+            const active=/(\d{3})-Warsh\.ai$/i.exec(activePath);
+            cursor=entries.findIndex(a=>a.key===saved&&(!active||last||a.n===active[1]));
+            if(cursor<0)cursor=entries.findIndex(a=>a.n>=(last?last.n:active?active[1]:''));
+            if(cursor<0)cursor=0;
+            paintReview();
+        }catch(e){entries=[];paintReview();notice.textContent=e.message;}
+    }
+    async function visit(i){
+        if(busy||stepping||syncRunning){paintReview();return;}
+        if(navRoot!==sharedRoot){loadReview();return;}
+        const row=entries[i];
+        if(!row)return;
+        stepping=true;revision++;paintReview();notice.textContent='Opening '+row.n+'…';
+        let error='';
+        try{
+            const juz=String(getJuzFromPage(Number(row.n))).padStart(2,'0');
+            const file=path.join(path.dirname(path.dirname(sharedRoot)),'Warsh','Completed','Ajza',juz,row.n+'-Warsh.ai');
+            const args=[file,row.key,owned===file?'':owned].map(x=>JSON.stringify(x)).join(',');
+            const result=await host('('+showWarshMeem.toString()+')('+args+')');
+            if(result!=='NEW'&&result!=='OPEN')throw Error(result||'Illustrator did not respond.');
+            owned=(result==='NEW'||owned===file)?file:'';
+            cursor=i;activePath=file;focused='';shownKey=row.key;shownFile=file;
+            localStorage.setItem('warsh.review.key',row.key);
+        }catch(e){error=e.message;}
+        finally{stepping=false;paintReview();if(error)notice.textContent=error;details();}
+    }
+    // Illustrator must confirm the exact page is saved before committing its last check.
+    function saveReviewedPage(file){
+        try{
+            if(!app.documents.length)return 'Open the review page first.';
+            var doc=app.activeDocument;
+            if(doc.fullName.fsName.toLowerCase()!==new File(file).fsName.toLowerCase())
+                return 'Wrong active page. Click Show and try again.';
+            if(!doc.saved)doc.save();
+            return doc.saved?'SAVED':'The page still has unsaved changes.';
+        }catch(e){return 'Save failed. '+e;}
+    }
+    async function recordReview(advance){
+        const row=entries[cursor];
+        if(!row||busy||stepping||syncRunning||navRoot!==sharedRoot)return;
+        if(shownKey!==row.key||shownFile!==activePath){paintReview();notice.textContent='Click Show first.';return;}
+        try{
+            const updated=new Set(JSON.parse(localStorage.getItem(reviewStore())||'[]'));
+            if(!advance&&marked.has(row.key))updated.delete(row.key);
+            else updated.add(row.key);
+            const finished=updated.has(row.key)&&entries.every(a=>a.n!==row.n||updated.has(a.key));
+            if(finished){
+                stepping=true;revision++;paintReview();notice.textContent='Saving page '+row.n+'…';
+                let result;
+                try{
+                    result=await host('('+saveReviewedPage.toString()+')('+JSON.stringify(shownFile)+')');
+                }finally{stepping=false;paintReview();}
+                if(result!=='SAVED'){notice.textContent=result||'Save failed. Check the page and retry.';return;}
+                // A confirmed review save also covers pages opened manually.
+                owned=shownFile;
+                advance=true;
+            }
+            localStorage.setItem(reviewStore(),JSON.stringify(Array.from(updated)));
+            marked=updated;
+        }catch(e){notice.textContent='Check could not be saved. '+e.message;return;}
+        paintReview();
+        const next=nextUnchecked(cursor+1);
+        if(next<0)notice.textContent=only.checked?'All flagged meems checked.':'All Warsh meems checked.';
+        else if(advance)return visit(next);
+    }
+    markReview.onclick=()=>recordReview(false);
+    checkNext.onclick=()=>recordReview(true);
+    resumeReview.onclick=()=>{
+        const saved=localStorage.getItem('warsh.review.key');
+        const next=nextUnchecked(Math.max(0,entries.findIndex(a=>a.key===saved)));
+        if(next>=0)return visit(next);
+    };
+    nav.ontoggle=()=>{if(nav.open)loadReview();};
+    only.onchange=loadReview;
+    pg.onchange=()=>visit(starts[pg.selectedIndex]);
+    word.onchange=()=>visit(Number(word.value));
+    backPage.onclick=()=>visit(starts[pg.selectedIndex-1]);
+    aheadPage.onclick=()=>visit(starts[pg.selectedIndex+1]);
+    backWord.onclick=()=>visit(cursor-1);
+    aheadWord.onclick=()=>visit(cursor+1);
+    show.onclick=()=>visit(cursor);
     panel.ontoggle=()=>{if(panel.open)refresh(true);};
     new MutationObserver(()=>{
         if(!popup.classList.contains('hidden')){

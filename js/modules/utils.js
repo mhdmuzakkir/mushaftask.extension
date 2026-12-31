@@ -74,6 +74,11 @@
     }
 
     var CHANGELOG = {
+        '2.10.6': {
+            date: 'December 31, 2026',
+            new: ['Review Warsh Mushaf opens each Meem in the actual Mushaf. Filter flagged words and resume your local checklist.'],
+            improved: ['The last check on a page saves it before advancing. The previous page closes only if saved.']
+        },
         '2.10.4': {
             date: 'December 28, 2026',
             new: ['Saving a Warsh-only Meem page with Mushaf Tasks open updates its matching groups in the shared review page.'],

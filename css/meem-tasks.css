@@ -35,3 +35,15 @@
 #meemTasks .meem-progress::-webkit-progress-bar {background:var(--border-light)}
 #meemTasks .meem-progress::-webkit-progress-value {background:var(--accent-blue);border-radius:6px}
 #meemTasks .meem-progress.is-complete::-webkit-progress-value {background:var(--accent-green)}
+#meemTasks .warsh-review {
+    margin:6px 0 10px;padding:8px;background:var(--card-bg);
+    border:1px solid var(--border-color);border-radius:var(--radius);
+}
+#meemTasks .warsh-review summary {cursor:pointer;font-weight:600}
+#meemTasks .warsh-review label {display:flex;gap:5px;align-items:center;margin:5px 0;color:var(--text-secondary)}
+#meemTasks .warsh-review input {accent-color:var(--accent-blue)}
+#meemTasks .warsh-review .btn-secondary {background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-light)}
+#meemTasks .warsh-review .btn-secondary:hover:enabled {border-color:var(--accent-blue);background:var(--bg-hover)}
+#meemTasks .warsh-review .meem-progress {margin-top:9px}
+#meemTasks .warsh-review [role=status] {color:var(--text-secondary)}
+#meemTasks select[hidden] {display:none}
